@@ -15,7 +15,8 @@ Rather than jumping straight into ad-hoc code generation, this repository demons
 - **Zero-Egress Pre-LLM PII Masking:** Local NER/SLM + deterministic regex/directory masking, solid black-box PDF pixel redaction, ephemeral Redis Token Vault (`24h` TTL), and a **fail-closed verifier gate**.
 - **Multimodal Extraction with Dual Citations:** Fixed Core Banking (Temenos T24) JSON contract with page/bounding-box citations (`[x1, y1, x2, y2]`), `verbatim_text_span` consistency, footnote-following, and `BAD_CITATION` blocking.
 - **Deterministic Guards & Risk-Based Routing:** Code-enforced math/date/ISIN/tranche invariants, T24 pre-settlement checks, confidence-gated Auto-Stage, and an Annotated Exception Queue with **strict 4-eyes separation (`checker_id != maker_id`)**.
-- **Closed Feedback Loop & Continuous Evals:** 4-eyes-gated Counterparty Memory (`pgvector`), `MAKER_EVALUATION_ERROR` loop-back, per-trade retry circuit breakers (max 3), template auto-quarantine, and CI/CD Golden Dataset gates (Wilson CI + McNemar's test).
+- **Memory- & Instruction-Driven AI (Core Feature — Continuous Learning):** At inference time, the AI Extraction Agent dynamically loads **4-eyes-verified Counterparty Memory** (`pgvector` `counterparty_memory_hint`) and **versioned per-template Extraction Instructions / Playbooks** (`issuer_template_profile` mapping rules, footnote patterns, and few-shot hints). Every learning update from `AGENT_EXTRACTION_ERROR`, `MAKER_EVALUATION_ERROR`, and `POST_BOOKING_BREAK` is PII-scrubbed (`0.0%` residual PII), gated by 4-eyes Checker approval, and promoted via Weekly Clustering + McNemar's test ($p < 0.05$), while `tasks_ignoring_citation` ensures the AI actually obeys retrieved hints and instructions.
+- **Template Auto-Quarantine & Circuit Breakers:** Per-trade retry circuit breakers (`max = 3`), rolling 20-trade template auto-quarantine, 20-trade supervised burn-in, and CI/CD Golden Dataset gates (Wilson CI + McNemar's test).
 
 ---
 
@@ -52,6 +53,8 @@ flowchart TD
 | **3. Data & Privacy Modeling** | Data & Security Architecture Patterns | Enforces **Zone A (Restricted VPC)** vs. **Zone B (Sanitized Zero-PII AI & Memory)** separation across `PostgreSQL 16 + pgvector`, `Redis 7`, and `MinIO` WORM storage. | [DATA_ARCHITECTURE.md](./DATA_ARCHITECTURE.md) |
 | **4. Delivery Planning** | Agile & Traceability Decomposition | Breaks 3 phases into 6 two-week sprints (`SP1-01`+) with squad ownership, module paths, and concrete exit gates. | [SPRINT_PLAN.md](./SPRINT_PLAN.md) |
 | **5. Executable Specifications** | `bdd-gherkin-tester` | Writes **declarative** Gherkin scenarios (zero UI selectors or sleeps) using `Rule:`, `Scenario Outline:`, and phase/gate `@tags`, mapped to `playwright-bdd`, `Cucumber-JVM`, and `pytest-bdd`. | [features/](./features/README.md) |
+| **6. Implementation Plans** | Workstream Planning | Breaks delivery into separate, actionable implementation plans for Frontend, Core API, AI Workers, and Evals. | [plans/](./plans/README.md) |
+| **7. Code Architecture** | `code-architecture` | Documents per-workstream design patterns, layer boundaries, runtime flows, test bindings, and the cross-cutting continuous learning loop. | [code-architecture/](./code-architecture/README.md) |
 
 ---
 
@@ -61,13 +64,15 @@ flowchart TD
    LLMs/VLMs are strictly scoped to unstructured multimodal parsing and draft query generation. Mathematical invariants (`Notional * Price == Settlement Amount`), ISO 6166 ISIN checksums, 4-eyes RBAC, and PII egress checks are **100% deterministic code**.
 2. **Traceability by Construction:**
    Every sprint work item in [SPRINT_PLAN.md](./SPRINT_PLAN.md) and every `.feature` file in [features/](./features/README.md) traces directly back to `FR-*` and `NFR-*` IDs in [REQUIREMENTS.md](./REQUIREMENTS.md).
-3. **Closed-Loop Learning Without Memory Poisoning:**
-   Unverified Maker edits never enter Counterparty Memory or the Golden Dataset. Only **4-eyes Checker-released** corrections are sanitized and promoted, while `MAKER_EVALUATION_ERROR` events trigger inline UI warnings, rubber-stamping alerts, and automatic template quarantine.
+3. **Memory- & Instruction-Driven Continuous Learning (Without Memory Poisoning):**
+   The AI Extraction Agent does not rely on static prompts—it dynamically retrieves **Counterparty Memory (`pgvector`)** and **per-template Extraction Instructions (`issuer_template_profile`)** at runtime, with `tasks_ignoring_citation` verifying adherence. Unverified Maker edits never enter memory or the Golden Dataset; only **4-eyes Checker-released** corrections are sanitized and promoted, while `MAKER_EVALUATION_ERROR` events trigger inline UI warnings, rubber-stamping alerts, and automatic template quarantine.
 4. **Polyglot BDD Readiness:**
    The Gherkin suite is decoupled from UI/API mechanics so each service tier binds its own runner:
    - **UI / E2E Workbench (`Next.js 15`):** `playwright-bdd` (`@hitl`, `@4eyes`, `@templates`, `@smoke`)
    - **Core Trade API (`Java 21 / Spring Boot 3.3+`):** `Cucumber-JVM` (`@validation`, `@routing`, `@audit`, `@4eyes`)
    - **AI / Privacy / Eval Workers (`Python 3.12+`):** `pytest-bdd` (`@ingestion`, `@extraction`, `@citations`, `@privacy`, `@evals`, `@feedback-loop`)
+5. **Deterministic BPMN Orchestration (No LangChain Overhead):**
+   All automated tasks, retry circuit breakers (`max = 3`), human Maker/Checker `UserTask` queues, and weekly clustering timers are orchestrated by **Flowable BPMN 2.0**, paired with direct `vLLM` + Pydantic v2 structured outputs and `pgvector` SQL—keeping control flow auditable and air-gapped.
 
 ---
 
@@ -80,6 +85,19 @@ trade-advice-matcher/
 ├── ARCHITECTURE.md                                 # System topology, ADRs, component & security design
 ├── DATA_ARCHITECTURE.md                            # Trust zones, ER model, PostgreSQL/Redis/MinIO tiers
 ├── SPRINT_PLAN.md                                  # 6-Sprint / 12-Week delivery roadmap & exit gates
+├── plans/                                          # Per-workstream implementation plans
+│   ├── README.md                                   # Implementation plans index
+│   ├── IMPLEMENTATION_PLAN_FRONTEND.md             # Next.js 15 BFF + PDF.js Workbench plan
+│   ├── IMPLEMENTATION_PLAN_BACKEND_CORE.md         # Java 21 / Spring Boot + Flowable + T24 plan
+│   ├── IMPLEMENTATION_PLAN_AI_WORKERS.md           # Python PII masking, VLM extraction & workers plan
+│   └── IMPLEMENTATION_PLAN_EVALS.md                # Golden Set, Wilson CI, McNemar & clustering plan
+├── code-architecture/                              # Per-workstream code architecture & runtime design
+│   ├── README.md                                   # Code architecture index
+│   ├── CODE_ARCH_FRONTEND.md                       # BFF + Functional Core / Imperative Shell
+│   ├── CODE_ARCH_CORE_API.md                       # Modular Monolith, Guards, T24 & Flowable UserTasks
+│   ├── CODE_ARCH_AI_WORKERS.md                     # Flowable External Workers & Zero-Egress PII Gate
+│   ├── CODE_ARCH_EVALS.md                          # CI/CD Gatekeeper & Weekly Clustering architecture
+│   └── CODE_ARCH_CONTINUOUS_LEARNING.md            # Cross-cutting closed-loop learning app design
 └── features/                                       # Declarative Gherkin BDD suite
     ├── README.md                                   # Requirements-to-BDD traceability & runner guide
     ├── 01_ingestion_and_consolidation.feature      # Mailbox, thread grouping, SHA-256 dedup, idempotency

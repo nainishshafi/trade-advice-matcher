@@ -13,6 +13,13 @@ The **Trade Advice Matcher** application learns continuously at runtime from two
 
 All learning is **gated by 4-eyes approval, PII-scrubbed (`0.0%` residual PII), and statistically validated** before affecting live Auto-Stage routing.
 
+### How the AI Agent Uses Learned Memory & Instructions at Runtime
+At extraction time (`ai-workers`), the agent does not rely on static prompts alone—it dynamically assembles context from two learned sources:
+1. **Counterparty Semantic Memory (`pgvector` `counterparty_memory_hint`):** Top-K 4-eyes-verified layout/field hints matching `issuer_template_id`.
+2. **Per-Template Extraction Instructions (`issuer_template_profile`):** Versioned mapping rules, footnote-linking patterns, value normalization transforms, and Checker-promoted few-shot instructions.
+
+Adherence is enforced and measured via **`tasks_ignoring_citation`** (`0%` allowed on Auto-Stage) and **`memory_lift_delta`** ablation evals (`FR-5.8`, `FR-5.11`).
+
 ---
 
 ## 2. End-to-End Runtime Learning Architecture
