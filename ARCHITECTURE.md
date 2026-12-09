@@ -1,7 +1,7 @@
 # Architecture Document: Bespoke Security Order & Execution Advice Validation
 
 _Generated: 2026-12-09 | Status: Draft v1.0 | Domain: Private Banking Back Office / Trade Operations_  
-_Stack: Java 21+ (Spring Boot 3.3+) Core API + Python 3.12+ AI/Eval Workers + React 19 / Next.js 15 + PostgreSQL 16 (`pgvector`) + Redis 7 + Temporal + Air-Gapped On-Prem LLMs_
+_Stack: Java 21+ (Spring Boot 3.3+) Core API + Flowable BPMN 2.0 + Python 3.12+ AI/Eval Workers + React 19 / Next.js 15 + PostgreSQL 16 (`pgvector`) + Redis 7 + Air-Gapped On-Prem LLMs_
 
 ---
 
@@ -14,9 +14,9 @@ This document defines the production architecture for the **Bespoke Security Ord
 
 | Decision | Choice | Rationale & Trade-Off |
 | :--- | :--- | :--- |
-| **Polyglot Core + AI Boundary** | **Java 21+ (Spring Boot 3.3+)** for Core API, T24 integration, 4-Eyes RBAC, & Audit; **Python 3.12+** for AI/VLM extraction, PII masking, & Evals | Banking core integrations, strict type-safe domain rules, and 4-eyes state machines leverage Spring Boot + Virtual Threads; multimodal PDF/OCR, local NER/SLM, and statistical evals (`Wilson CI`, `McNemar`) leverage Python's ML ecosystem. Clear boundary via Temporal activities & internal REST/gRPC. |
+| **Polyglot Core + AI Boundary** | **Java 21+ (Spring Boot 3.3+)** for Core API, Flowable, T24 integration, 4-Eyes RBAC, & Audit; **Python 3.12+** for AI/VLM extraction, PII masking, & Evals | Banking core integrations, strict type-safe domain rules, Flowable BPMN tasks, and 4-eyes state machines leverage Spring Boot + Virtual Threads; multimodal PDF/OCR, local NER/SLM, and statistical evals (`Wilson CI`, `McNemar`) leverage Python's ML ecosystem. Clear boundary via Flowable External Worker / internal REST. |
 | **Air-Gapped On-Prem AI** | **Zero External Egress** (On-Prem / Private VPC GPU cluster serving local VLMs & SLMs) | Eliminates third-party data residency risk while still enforcing the **Local Pre-LLM PII Masking + Visual Redaction Gate** internally so Counterparty Memory, Mistake Ledgers, and Golden Datasets never store raw client PII. |
-| **Workflow Orchestration** | **Temporal** (self-hosted on K8s) backed by PostgreSQL | Provides durable execution, deterministic per-trade **Retry Circuit Breakers (max 3)**, bounded T24 retries, dead-letter escalation, and scheduled weekly failure clustering without custom state-polling tables. |
+| **Workflow Orchestration** | **Flowable** (BPMN 2.0 / Spring Boot Starter) backed by PostgreSQL | Java-native workflow & task engine managing all automated service tasks, per-trade **Retry Circuit Breakers (max 3)**, human Maker/Checker `UserTask` queues, bounded T24 retries, dead-letter escalation, and weekly failure clustering timer jobs. |
 | **Unified Persistence** | **PostgreSQL 16+** (`ACID` + `JSONB` + `pgvector`) + **Redis 7+** + **MinIO (S3)** | Single relational ACID store for trade state, immutable 7-year audit logs, and `pgvector` embeddings for Counterparty Memory—avoiding a separate vector DB operational silo. Redis serves as the ephemeral PII Token Vault (TTL) and distributed lock/cache. |
 | **Frontend Workbench** | **React 19 + Next.js 15 (App Router)** | Server-authenticated BFF pattern keeps Keycloak OIDC tokens off the browser (`HttpOnly` cookies) while delivering a responsive Maker Exception Queue, PDF.js bounding-box highlighter, and Template Management UI. |
 
@@ -45,7 +45,7 @@ flowchart TD
         end
 
         subgraph Orch["Durable Orchestration"]
-            TMP["Temporal Server"]
+            FLOW["Flowable BPMN Engine"]
         end
 
         subgraph AI["AI, Privacy & Eval Workers (Python 3.12+)"]
@@ -70,8 +70,8 @@ flowchart TD
 
     MB -->|"Webhook / Poll"| ING
     ING -->|"SHA-256 Dedup & Store"| OBJ
-    ING -->|"Start Workflow"| TMP
-    TMP -->|"Mask & Redact"| PII
+    ING -->|"Start Process"| FLOW
+    FLOW -->|"Mask & Redact"| PII
     PII <-->|"Tokenize / Store TTL"| RED
     PII -->|"OCR / NER"| SLM
     PII -->|"Fail-Closed Verified"| EXT
@@ -103,9 +103,9 @@ flowchart TD
   * `routing`: Risk-based router evaluating per-field confidence thresholds, hard-stop overrides, and template quarantine status.
   * `hitl`: Annotated Exception Queue API, Maker diff capture, pre-drafted email persistence, rubber-stamping dwell-time detector, and 4-eyes Checker release gate.
   * `temenos`: Resilience4j-wrapped T24/OMS adapter (circuit breaker, bounded retries, read-only blotter/SSI/suitability queries, staging payload submission).
-* **Exposes:** REST `/api/v1/*` (OpenAPI 3.1), internal `/internal/v1/*` for Temporal workers.
+* **Exposes:** REST `/api/v1/*` (OpenAPI 3.1), internal `/internal/v1/*` and Flowable External Worker endpoints for AI/Eval workers.
 
-### 3.2 AI & Privacy Workers (`trade-ai-workers` — Python 3.12+ / Temporal Workers)
+### 3.2 AI & Privacy Workers (`trade-ai-workers` — Python 3.12+ / Flowable External Workers)
 * **Responsibility:** Heavyweight document processing, local PII protection, and multimodal LLM orchestration.
 * **Key Workers:**
   * **Ingestion & Consolidation Worker:** Connects to MS Graph / IMAP, groups threads via `Message-ID` / `In-Reply-To` / `References`, deduplicates attachments by `SHA-256`, and links threads to Client Portfolio & RM Blotter candidates.
@@ -123,7 +123,7 @@ flowchart TD
 * **Capabilities:**
   * **Offline Golden Dataset Suite:** Computes Critical-Field Normalized EM, Numeric Tolerance, Spatial IoU (`>= 0.5`), Footnote Recall, `tasks_missing_citation`, `tasks_ignoring_citation`, ECE calibration, and Residual PII Leakage (`0.0%` hard-block).
   * **Statistical Rigor:** Stratified by `issuer_template_id` with **95% Wilson Score / Bootstrap CIs** and **McNemar's paired test ($p < 0.05$)** for model/prompt promotion.
-  * **Weekly Failure Clustering:** Temporal cron job clustering 7-day `AGENT_EXTRACTION_ERROR`, `MAKER_EVALUATION_ERROR`, and `POST_BOOKING_BREAK` records, ranking clusters by **Auto-Stage unlock potential**, and proposing candidate hints/rules.
+  * **Weekly Failure Clustering:** Flowable timer job clustering 7-day `AGENT_EXTRACTION_ERROR`, `MAKER_EVALUATION_ERROR`, and `POST_BOOKING_BREAK` records, ranking clusters by **Auto-Stage unlock potential**, and proposing candidate hints/rules.
   * **Auto-Quarantine & Burn-In Controller:** Monitors rolling error rates (`>= 3` consecutive failures, `> 15%` over last 20 trades, or any `False Auto-Stage`), quarantines templates, and enforces the **20-trade zero-error burn-in** before re-enablement.
 
 ### 3.4 Operations Workbench (`ops-workbench` — React 19 / Next.js 15)
@@ -142,7 +142,7 @@ flowchart TD
 sequenceDiagram
     autonumber
     participant MB as Shared Mailbox
-    participant TMP as Temporal Workflow
+    participant FLOW as Flowable BPMN Engine
     participant PII as Local PII Masker & Redactor
     participant RED as Redis Token Vault
     participant VLM as Air-Gapped VLM Gateway
@@ -150,20 +150,20 @@ sequenceDiagram
     participant UI as Next.js Maker/Checker UI
     participant MEM as 4-Eyes Memory & PG
 
-    MB->>TMP: Consolidated email thread + SHA-256 PDF
-    TMP->>PII: Extract text/images & detect PII
+    MB->>FLOW: Consolidated email thread + SHA-256 PDF
+    FLOW->>PII: Extract text/images & detect PII
     PII->>RED: Store reversible tokens (TTL = 24h)
     PII->>PII: Pixel-redact PDF & run Fail-Closed Verifier
     alt Residual PII or Verifier Error
-        PII-->>TMP: Abort LLM -> Route to Human Exception Queue
+        PII-->>FLOW: Abort LLM -> Route to Human Exception Queue
     else Masking Verified
         PII->>VLM: Masked text + redacted page images + Counterparty Hints
-        VLM-->>TMP: Canonical JSON + BBoxes + Confidence + Citations
+        VLM-->>FLOW: Canonical JSON + BBoxes + Confidence + Citations
     end
 
-    TMP->>GRD: Re-hydrate PII inside VPC & run Deterministic Guards
+    FLOW->>GRD: Re-hydrate PII inside VPC & run Deterministic Guards
     alt Guard / Citation Fail (Retry <= 3)
-        GRD-->>TMP: Retry extraction with error feedback (Circuit Breaker max 3)
+        GRD-->>FLOW: Retry extraction with error feedback (Circuit Breaker max 3)
     else Guards Pass
         GRD->>GRD: T24 Blotter Match + Cash/Suitability/SSI Checks
         alt High Confidence + Exact Match + Not Quarantined
@@ -177,6 +177,50 @@ sequenceDiagram
     UI->>GRD: Checker (checker_id != maker_id) releases to T24
     GRD->>MEM: 4-Eyes Memory Gate -> Index anonymized hint & audit log
 ```
+
+### 4.1 Flowable BPMN 2.0 Orchestration Workflow (`trade-validation-process` & `weekly-failure-clustering`)
+
+```mermaid
+flowchart TD
+    START(["Start Event: Consolidated Email + SHA-256 PDF"]) --> ING["External Worker (ai-workers):<br/>Entity Linking & Idempotency Check"]
+    ING --> PII["External Worker (ai-workers):<br/>Local PII Masking, Pixel Redaction & Redis Vault"]
+    PII --> VERIFY{"Fail-Closed PII<br/>Verifier Gate"}
+
+    VERIFY -->|"Residual PII / Timeout"| MAKER_TASK
+    VERIFY -->|"Verified Clean (0% PII)"| VLM["External Worker (ai-workers):<br/>pgvector Hints + Air-Gapped VLM Extraction"]
+
+    VLM --> GUARD["JavaDelegate (core-api):<br/>In-VPC Re-Hydration, Deterministic Guards & Citation Gate"]
+    GUARD --> GUARD_OK{"Guards & Citations<br/>Pass?"}
+
+    GUARD_OK -->|"Fail / BAD_CITATION"| CB{"Circuit Breaker:<br/>retry_count <= 3?"}
+    CB -->|"Yes (Increment)"| VLM
+    CB -->|"No (Exhausted)"| MAKER_TASK
+
+    GUARD_OK -->|"Pass"| T24["JavaDelegate (core-api):<br/>T24 Parallel Checks (Blotter, Cash, Suitability, SSI)"]
+    T24 --> ROUTE{"Risk-Based Routing:<br/>High Conf + Exact Match + Not Quarantined?"}
+
+    ROUTE -->|"Yes (AUTO_STAGED)"| CHECKER_TASK
+    ROUTE -->|"No (EXCEPTION_QUEUE)"| MAKER_TASK["Flowable UserTask (OPS_MAKER):<br/>Annotated Exception Queue + Pre-Drafted Email"]
+
+    MAKER_TASK -->|"Maker Stages (Diff + Dwell-Time)"| CHECKER_TASK["Flowable UserTask (OPS_CHECKER):<br/>4-Eyes Release Queue (checker_id != maker_id)"]
+
+    CHECKER_TASK --> CHK_DEC{"Checker<br/>Decision?"}
+    CHK_DEC -->|"Reject (MAKER_EVALUATION_ERROR)"| LOOPBACK["JavaDelegate (core-api):<br/>Log Mistake Ledger, Inline Warning & Quarantine Check"]
+    LOOPBACK --> MAKER_TASK
+
+    CHK_DEC -->|"Release (CHECKER_RELEASED)"| BOOK["JavaDelegate (core-api):<br/>Stage/Book in T24 + Hash-Chained Audit Log"]
+    BOOK --> MEM["External Worker (ai-workers):<br/>4-Eyes Memory Gate -> PII Scrub -> pgvector Hint"]
+    MEM --> END(["End Event: Trade Completed"])
+
+    subgraph Weekly["Weekly Failure Clustering Process (Timer Start Event)"]
+        TIMER(["7-Day Flowable Timer"]) --> CLUS["External Worker (eval-engine):<br/>Cluster Mistakes, Rank STP Unlock & Enrich Golden Set"]
+        CLUS --> MCN["CI/CD Gate: Wilson CI + McNemar (p < 0.05)"]
+    end
+```
+
+* **External Worker Tasks (`ai-workers`, `eval-engine`):** Long-running Python ML/document tasks (`Entity Linking`, `PII Masking`, `VLM Extraction`, `Memory Scrubbing`, and `Weekly Clustering`) poll Flowable topics without blocking Java threads.
+* **JavaDelegates (`core-api`):** Fast, transactional Zone A tasks (`Deterministic Guards`, `Citation Gate`, `T24 Parallel Checks`, `Audit Log`, `Quarantine Check`) execute inside Spring Boot with Java 21 Virtual Threads.
+* **Human `UserTask`s (`ops-workbench`):** `OPS_MAKER` and `OPS_CHECKER` queues are native Flowable `UserTask`s with candidate groups, SLA timers, and the `checker_id != maker_id` 4-eyes constraint.
 
 ---
 
@@ -212,7 +256,7 @@ erDiagram
 ## 6. API Design & Inter-Service Contracts
 
 * **External / Workbench API:** RESTful JSON over HTTPS (`/api/v1`), OpenAPI 3.1, rate-limited per user session via Redis.
-* **Internal Worker Contract:** Temporal Activities + mTLS internal REST (`/internal/v1`) between `trade-core-api` and `trade-ai-workers`.
+* **Internal Worker Contract:** Flowable External Worker Tasks + mTLS internal REST (`/internal/v1`) between `trade-core-api` and `trade-ai-workers`.
 
 | Method | Path | Description | Auth / Role |
 | :--- | :--- | :--- | :--- |
@@ -256,7 +300,7 @@ erDiagram
 | **Total (with 6.5s headroom)** | **`38.5 s`** | **Well under 45.0s P95 SLA** |
 
 ### 8.2 Circuit Breakers, Quarantine & Escalation
-* **Per-Trade Retry Circuit Breaker (`FR-7.8`):** Temporal caps extraction/schema-repair/citation-verification retries at **`max = 3`**. On exhaustion, preserves partial state and routes to the Annotated Exception Queue.
+* **Per-Trade Retry Circuit Breaker (`FR-7.8`):** Flowable BPMN retry counter caps extraction/schema-repair/citation-verification retries at **`max = 3`**. On exhaustion, preserves partial state and routes to the Annotated Exception Queue `UserTask`.
 * **Template Auto-Quarantine (`FR-7.9`):** Rolling window check in `trade-core-api` automatically disables Auto-Stage for an `issuer_template_id` on `>= 3` consecutive failures, `> 15%` error rate over 20 trades, or any single `False Auto-Stage` event.
 * **Supervised Re-Enablement (`FR-7.11`):** Requires passing the Offline Golden Dataset Gate + `20` consecutive zero-error Maker-verified trades.
 
@@ -275,7 +319,7 @@ graph TB
         subgraph K8S_App["Kubernetes App Node Pool"]
             WEB["Next.js 15 Workbench (2+ replicas)"]
             JAVA["Spring Boot Core API (3+ replicas)"]
-            TMP["Temporal Cluster"]
+            FLOW["Flowable Engine (embedded in Core API)"]
             PY["Python AI & Eval Workers (Autoscale)"]
         end
 
@@ -299,7 +343,7 @@ graph TB
     JAVA <--> PG
     JAVA <--> RED
     TMP <--> PG
-    PY <--> TMP
+    PY <--> FLOW
     PY <--> GW
     GW --> VLM
     GW --> SLM
@@ -308,7 +352,7 @@ graph TB
 ```
 
 ### Environment Strategy
-* **Development:** Docker Compose (Spring Boot, Python Workers, Next.js, PostgreSQL+pgvector, Redis, Temporal, Mock T24 + small quantized local VLM/SLM).
+* **Development:** Docker Compose (Spring Boot + Flowable, Python Workers, Next.js, PostgreSQL+pgvector, Redis, Mock T24 + small quantized local VLM/SLM).
 * **Staging / UAT:** On-Prem K8s namespace with anonymized Golden Dataset replay and Shadow-Mode Model Evaluation.
 * **Production:** Multi-AZ On-Prem K8s cluster with strict NetworkPolicies blocking all external internet egress from `K8S_GPU` and `DataNet`.
 
@@ -336,10 +380,11 @@ trade-advice-matcher/
 │   │   │   ├── template/               # UI-configured mapping & tolerance registry
 │   │   │   └── audit/                  # Immutable 7-year audit log
 │   │   ├── src/main/resources/db/migration/  # Flyway SQL migrations
+│   │   ├── src/main/resources/processes/     # Flowable BPMN 2.0 process definitions
 │   │   └── pom.xml
-│   ├── ai-workers/                     # Python 3.12+ Temporal Workers & FastAPI sidecar
+│   ├── ai-workers/                     # Python 3.12+ Flowable External Workers & FastAPI sidecar
 │   │   ├── app/
-│   │   │   ├── workflows/              # Temporal trade_validation_workflow
+│   │   │   ├── workers/                # Flowable External Worker polling & task handlers
 │   │   │   ├── activities/             # ingestion, pii_masking, vlm_extract, email_draft
 │   │   │   ├── privacy/                # NER/SLM + PyMuPDF visual redaction + Redis vault
 │   │   │   └── schemas/                # Fixed Core Banking Pydantic v2 contracts
@@ -363,7 +408,7 @@ trade-advice-matcher/
 | :--- | :--- | :--- | :--- |
 | **Core API** | Java / Spring Boot / Spring Data JPA / Flyway | `21 LTS` / `3.3.x` / `10.x` | Control plane, T24 adapter, ACID persistence, migrations |
 | **Resilience & Auth** | Resilience4j / Spring Security OAuth2 / Keycloak | `2.2.x` / `6.3.x` / `26.x` | T24 circuit breakers, OIDC JWT validation, 4-eyes RBAC |
-| **AI & Eval Workers** | Python / FastAPI / Pydantic / Temporal SDK | `3.12+` / `0.115.x` / `2.10.x` / `1.9.x` | Durable AI orchestration, strict schema validation |
+| **Workflow & AI Workers** | Flowable BPMN / Python / FastAPI / Pydantic | `7.x` / `3.12+` / `0.115.x` / `2.10.x` | Durable BPMN task orchestration, strict schema validation |
 | **PDF & Vision** | PyMuPDF (`fitz`) / Pillow / vLLM | `1.24.x` / `11.x` / `0.6.x` | Bounding-box extraction, pixel redaction, air-gapped VLM |
 | **Database & Cache** | PostgreSQL (`pgvector`) / Redis / MinIO | `16+` (`0.7.x`) / `7.4.x` / `RELEASE` | ACID + vector memory, ephemeral PII vault, AES-256 objects |
 | **Frontend** | Next.js / React / TypeScript / PDF.js | `15.x` / `19.x` / `5.x` / `4.x` | BFF + Maker/Checker UI + interactive PDF highlights |
@@ -373,7 +418,7 @@ trade-advice-matcher/
 
 ## 12. Observability, Telemetry & CI/CD Gates
 
-* **OpenTelemetry (W3C Trace Context):** Propagated from `ingestion` -> `Temporal` -> `ai-workers` -> `core-api` -> `T24` so every trade has a single end-to-end trace.
+* **OpenTelemetry (W3C Trace Context):** Propagated from `ingestion` -> `Flowable` -> `ai-workers` -> `core-api` -> `T24` so every trade has a single end-to-end trace.
 * **AI & Citation Telemetry (`FR-5.8`, `FR-5.9`):** Exported to Prometheus/Grafana per `agent_stage`, `issuer_template_id`, and `field_name`:
   * `tasks_missing_citation` (Alert if `> 0`) and `tasks_ignoring_citation` (Hard-block on Auto-Stage).
   * `input_tokens`, `output_tokens`, `cached_tokens`, `retry_token_ratio` (Alert if `> 5.0%`), and P95 latency (`<= 45s`).

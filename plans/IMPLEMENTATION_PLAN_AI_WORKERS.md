@@ -1,14 +1,14 @@
 # Implementation Plan: Backend — AI & Privacy Workers (`ai-workers`)
 
 > **Module:** `services/ai-workers`  
-> **Stack:** Python 3.12+, Temporal Python SDK 1.9.x, FastAPI 0.115.x (sidecar/webhooks), Pydantic v2 (`2.10.x`), PyMuPDF (`fitz 1.24.x`), Pillow 11.x, Redis 7, `pgvector`  
+> **Stack:** Python 3.12+, Flowable External Worker Client, FastAPI 0.115.x (sidecar/webhooks), Pydantic v2 (`2.10.x`), PyMuPDF (`fitz 1.24.x`), Pillow 11.x, Redis 7, `pgvector`  
 > **BDD Runner:** `pytest-bdd` (`@ingestion`, `@extraction`, `@citations`, `@privacy`, `@feedback-loop`)  
 > **Aligned Specs:** [REQUIREMENTS.md](../REQUIREMENTS.md) | [ARCHITECTURE.md](../ARCHITECTURE.md) | [DATA_ARCHITECTURE.md](../DATA_ARCHITECTURE.md) | [SPRINT_PLAN.md](../SPRINT_PLAN.md)
 
 ---
 
 ## 1. Scope & Responsibilities
-`trade-ai-workers` handles **unstructured ingestion, zero-egress pre-LLM PII protection, multimodal VLM extraction, Temporal workflow orchestration, pre-drafted query email generation, and PII-scrubbed Counterparty Memory indexing**.
+`trade-ai-workers` handles **unstructured ingestion, zero-egress pre-LLM PII protection, multimodal VLM extraction, Flowable External Worker task execution, pre-drafted query email generation, and PII-scrubbed Counterparty Memory indexing**.
 
 ---
 
@@ -18,9 +18,9 @@
 services/ai-workers/
 ├── pyproject.toml
 ├── app/
-│   ├── main.py                         # FastAPI webhook receiver + Temporal worker bootstrap
-│   ├── workflows/
-│   │   └── trade_validation_workflow.py # Temporal durable workflow + Retry Circuit Breaker (max 3)
+│   ├── main.py                         # FastAPI webhook receiver + Flowable External Worker poller
+│   ├── workers/
+│   │   └── trade_task_handlers.py      # Flowable External Worker topic handlers (max 3 retry circuit breaker)
 │   ├── activities/
 │   │   ├── ingestion_activity.py       # MS Graph/IMAP, thread grouping, SHA-256 dedup, entity linking
 │   │   ├── pii_masking_activity.py     # Regex/Directory + NER/SLM + PyMuPDF pixel redaction + Fail-Closed Gate
@@ -62,7 +62,7 @@ services/ai-workers/
 * **Immutable Contract (`FR-4.0`):** `app/schemas/core_banking.py` enforces exact field names, enums, decimal precision, and product-specific sub-schemas (`STRUCTURED_NOTE`, `OTC_DERIVATIVE`, `PRIVATE_PLACEMENT`, `EAM_EXECUTION`).
 * **Dual Citations & Footnotes (`FR-4.5`–`FR-4.8`):** Every field emits `(document_hash, page_number, [x1, y1, x2, y2], verbatim_text_span)`, plus `footnote_spans` whenever a table cell references a footnote or appendix.
 * **Latency Optimization (`NFR-8.3`):** Parallelize page-batch inference against the internal `vLLM` gateway (`<= 26s` P95 VLM budget for 15-page PDFs) with prefix/prompt caching.
-* **Circuit Breaker (`FR-7.8`):** `trade_validation_workflow.py` caps schema-repair / citation-verification retries at **`max = 3`**; on exhaustion, preserves partial extractions and routes to `EXCEPTION_QUEUE`.
+* **Circuit Breaker (`FR-7.8`):** Flowable BPMN retry counter + `trade_task_handlers.py` cap schema-repair / citation-verification retries at **`max = 3`**; on exhaustion, preserve partial extractions and route to `EXCEPTION_QUEUE`.
 
 ---
 
@@ -73,7 +73,7 @@ services/ai-workers/
 2. **PII Masking & Pixel Redaction (`SP2-02`):** Implement `detectors.py`, `token_vault.py` (Redis 24h TTL), and `pdf_redactor.py` (PyMuPDF solid black-box).
 3. **Fail-Closed Verifier (`SP2-03`):** Implement secondary scan + hard-abort path to `EXCEPTION_QUEUE`.
 4. **Multimodal Extraction Agent (`SP2-04`):** Implement `core_banking.py` Pydantic v2 schema, `vLLM` client, tight `[x1, y1, x2, y2]` bbox extraction, and multi-span footnote following.
-5. **Temporal Workflow (`SP2-05`):** Wire `trade_validation_workflow.py` with OpenTelemetry trace propagation and `max = 3` retry circuit breaker.
+5. **Flowable External Worker Integration (`SP2-05`):** Wire `trade_task_handlers.py` to Flowable BPMN topics with OpenTelemetry trace propagation and `max = 3` retry circuit breaker.
 
 ### Phase 2: Pre-Drafted Discrepancy Emails (Sprint 4)
 6. **Email Draft Activity (`SP4-02`):** Generate structured broker/RM discrepancy emails citing exact field mismatches and PDF page/section references (`FR-4.2`); never auto-send without Maker/Checker approval.
@@ -86,5 +86,5 @@ services/ai-workers/
 
 ## 5. Testing & Verification Strategy
 * **PII & Redaction Gate Tests:** Synthetic PII test suite verifying `>= 99.9%` masking recall, `0.0%` residual PII leakage, and fail-closed abort on simulated NER timeout.
-* **Schema & Circuit Breaker Tests:** Verify Pydantic v2 rejects invalid Core Banking types/enums and Temporal halts after exactly 3 failed attempts.
+* **Schema & Circuit Breaker Tests:** Verify Pydantic v2 rejects invalid Core Banking types/enums and Flowable halts after exactly 3 failed attempts.
 * **BDD Suite (`pytest-bdd`):** Bind [01_ingestion_and_consolidation.feature](../features/01_ingestion_and_consolidation.feature), [02_multimodal_extraction_and_citations.feature](../features/02_multimodal_extraction_and_citations.feature), and [07_privacy_pii_masking_and_audit.feature](../features/07_privacy_pii_masking_and_audit.feature) (`@ingestion`, `@extraction`, `@citations`, `@privacy`).

@@ -1,14 +1,14 @@
 # Implementation Plan: Backend — Core Trade API (`core-api`)
 
 > **Module:** `services/core-api`  
-> **Stack:** Java 21 LTS, Spring Boot 3.3+, Spring Data JPA, Flyway 10.x, Spring Security OAuth2 (`RS256`), Resilience4j 2.2.x  
+> **Stack:** Java 21 LTS, Spring Boot 3.3+, Flowable 7.x (BPMN 2.0), Spring Data JPA, Flyway 10.x, Spring Security OAuth2 (`RS256`), Resilience4j 2.2.x  
 > **BDD Runner:** `Cucumber-JVM` (`@validation`, `@routing`, `@audit`, `@4eyes`)  
 > **Aligned Specs:** [REQUIREMENTS.md](../REQUIREMENTS.md) | [ARCHITECTURE.md](../ARCHITECTURE.md) | [DATA_ARCHITECTURE.md](../DATA_ARCHITECTURE.md) | [SPRINT_PLAN.md](../SPRINT_PLAN.md)
 
 ---
 
 ## 1. Scope & Responsibilities
-`trade-core-api` is the **Modular Monolith system of record** inside Zone A (Restricted VPC). It owns the trade lifecycle state machine, Flyway PostgreSQL schema, online deterministic guards, citation verification gate, Temenos T24 reconciliation/staging, risk-based routing, 4-eyes RBAC, template registry, and immutable 7-year hash-chained audit logging.
+`trade-core-api` is the **Modular Monolith system of record** inside Zone A (Restricted VPC). It embeds **Flowable BPMN 2.0** to manage all automated service tasks, External Worker tasks (`ai-workers`), retry circuit breakers (`max = 3`), human Maker/Checker `UserTask` queues, and weekly clustering timer jobs—alongside Flyway PostgreSQL schemas, online deterministic guards, citation verification, Temenos T24 reconciliation, 4-eyes RBAC, and 7-year hash-chained audit logging.
 
 ---
 
@@ -19,6 +19,7 @@ services/core-api/
 ├── pom.xml
 ├── src/main/resources/
 │   ├── application.yml
+│   ├── processes/                      # Flowable BPMN 2.0 (trade-validation-process.bpmn20.xml, weekly-clustering.bpmn20.xml)
 │   └── db/migration/                   # Flyway SQL migrations (expand-and-contract)
 │       ├── V001__init_core_tables.sql  # trade_case, email_thread_message, document_artifact
 │       ├── V002__init_extraction_validation.sql # extracted_trade_payload, field_citation, validation_check_result

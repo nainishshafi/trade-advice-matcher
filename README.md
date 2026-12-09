@@ -48,7 +48,7 @@ flowchart TD
 | Engineering Phase | Skill(s) Applied | Architectural Responsibility & Guardrails Enforced | Artifact Produced |
 | :--- | :--- | :--- | :--- |
 | **1. Requirements Baseline** | Domain Product Framing | Defines `FR-1.x`–`FR-7.x`, `NFR-8.x`, immutable Core Banking input contract, eval metrics, and 3-phase KPIs. | [REQUIREMENTS.md](./REQUIREMENTS.md) |
-| **2. System Architecture** | `architectural-planning`, `architecture-patterns` | Selects Modular Monolith (`Java 21 / Spring Boot 3.3+`) + `Python 3.12+` AI/Eval workers + `Next.js 15` Workbench + `Temporal` orchestration + air-gapped on-prem LLMs. | [ARCHITECTURE.md](./ARCHITECTURE.md) |
+| **2. System Architecture** | `architectural-planning`, `architecture-patterns` | Selects Modular Monolith (`Java 21 / Spring Boot 3.3+`) + `Flowable` BPMN orchestration + `Python 3.12+` AI/Eval workers + `Next.js 15` Workbench + air-gapped on-prem LLMs. | [ARCHITECTURE.md](./ARCHITECTURE.md) |
 | **3. Data & Privacy Modeling** | Data & Security Architecture Patterns | Enforces **Zone A (Restricted VPC)** vs. **Zone B (Sanitized Zero-PII AI & Memory)** separation across `PostgreSQL 16 + pgvector`, `Redis 7`, and `MinIO` WORM storage. | [DATA_ARCHITECTURE.md](./DATA_ARCHITECTURE.md) |
 | **4. Delivery Planning** | Agile & Traceability Decomposition | Breaks 3 phases into 6 two-week sprints (`SP1-01`+) with squad ownership, module paths, and concrete exit gates. | [SPRINT_PLAN.md](./SPRINT_PLAN.md) |
 | **5. Executable Specifications** | `bdd-gherkin-tester` | Writes **declarative** Gherkin scenarios (zero UI selectors or sleeps) using `Rule:`, `Scenario Outline:`, and phase/gate `@tags`, mapped to `playwright-bdd`, `Cucumber-JVM`, and `pytest-bdd`. | [features/](./features/README.md) |
@@ -96,6 +96,6 @@ trade-advice-matcher/
 ## 5. Next Steps: From Spec to Implementation
 
 To continue building out this repository using the agentic skills workflow:
-1. **Scaffold & Implement Sprint 1 (`SP1-01` – `SP1-05`):** Use `agent-orchestrator` / `software-factory-agent` to stand up `infra/` (PostgreSQL 16 + `pgvector`, Redis 7, MinIO, Temporal, Keycloak), Flyway migrations, and idempotent mailbox ingestion.
+1. **Scaffold & Implement Sprint 1 (`SP1-01` – `SP1-05`):** Use `agent-orchestrator` / `software-factory-agent` to stand up `infra/` (PostgreSQL 16 + `pgvector`, Redis 7, MinIO, Flowable, Keycloak), Flyway migrations, and idempotent mailbox ingestion.
 2. **Bind BDD Step Definitions:** Wire [features/](./features/README.md) to `Cucumber-JVM`, `pytest-bdd`, and `playwright-bdd` as each sprint's vertical slice lands.
 3. **Enforce Quality Gates:** Run `code-reviewer`, `api-security`, `python-linter`, and `scan-halucinated-tests` before closing each sprint exit gate.

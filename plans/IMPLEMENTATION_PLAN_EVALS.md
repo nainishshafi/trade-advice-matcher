@@ -1,7 +1,7 @@
 # Implementation Plan: Evaluation & Continuous Learning (`eval-engine`)
 
 > **Module:** `services/eval-engine`  
-> **Stack:** Python 3.12+, SciPy / Statsmodels (Wilson Score CI, McNemar's test), scikit-learn (ECE calibration, ROC sweeps), Temporal Cron Worker, `pytest-bdd`  
+> **Stack:** Python 3.12+, SciPy / Statsmodels (Wilson Score CI, McNemar's test), scikit-learn (ECE calibration, ROC sweeps), Flowable Timer Trigger, `pytest-bdd`  
 > **BDD Runner:** `pytest-bdd` (`@evals`, `@feedback-loop`)  
 > **Aligned Specs:** [REQUIREMENTS.md](../REQUIREMENTS.md) | [ARCHITECTURE.md](../ARCHITECTURE.md) | [DATA_ARCHITECTURE.md](../DATA_ARCHITECTURE.md) | [SPRINT_PLAN.md](../SPRINT_PLAN.md)
 
@@ -36,7 +36,7 @@ services/eval-engine/
 │   └── dataset/
 │       └── golden_loader.py            # Loads PII-scrubbed fixtures from s3://golden-dataset/
 ├── clustering/
-│   ├── weekly_clustering_workflow.py   # Temporal 7-day cron over mistake_ledger_entry
+│   ├── weekly_clustering_workflow.py   # Flowable 7-day timer handler over mistake_ledger_entry
 │   ├── stp_opportunity_ranker.py       # Ranks (issuer_template_id, field_name, root_cause_code) by Auto-Stage unlock
 │   └── hard_negative_promoter.py       # Scrubs & promotes MAKER_EVALUATION_ERROR / POST_BOOKING_BREAK to Golden Set
 └── tests/
@@ -58,7 +58,7 @@ Triggered on any change to prompts, model versions, OCR engines, retrieval index
 6. **Per-Template Stratification & Significance:** Report 95% Wilson Score CIs per `issuer_template_id`; require McNemar's paired test ($p < 0.05$) for candidate promotion without localized template regression.
 
 ### 3.2 Continuous Learning & Improvement Evals (`FR-5.10`–`FR-5.14`, `FR-7.6`, `FR-7.7`)
-* **Weekly Failure Clustering (`SP6-01`):** Temporal cron aggregates 7-day `AGENT_EXTRACTION_ERROR`, `MAKER_EVALUATION_ERROR`, and `POST_BOOKING_BREAK` records from `mistake_ledger_entry`.
+* **Weekly Failure Clustering (`SP6-01`):** Flowable timer job triggers `eval-engine` to aggregate 7-day `AGENT_EXTRACTION_ERROR`, `MAKER_EVALUATION_ERROR`, and `POST_BOOKING_BREAK` records from `mistake_ledger_entry`.
 * **STP-Opportunity Ranking:** Ranks failure clusters by projected Auto-Stage rate lift and Maker hours saved/week.
 * **Memory Ablation (`memory_lift_delta`):** Paired before/after eval comparing accuracy, citation fidelity, and token overhead with vs. without `counterparty_memory_hint` (`SP6-02`).
 * **ROC Operating-Point Sweep:** Sweeps calibrated confidence thresholds per `(instrument_type, field_name)` to maximize Auto-Stage rate while holding `False Auto-Stage Rate < 0.1%`.
@@ -74,7 +74,7 @@ Triggered on any change to prompts, model versions, OCR engines, retrieval index
 3. **Phase 2 Baseline Run (`SP4-05`):** Run baseline against Golden Dataset `v1.0` and persist results to `eval_run_metric` (`OFFLINE_CI`).
 
 ### Phase 3: Clustering, Ablation & CI/CD Gate (Sprint 6)
-4. **Weekly Failure Clustering & STP Ranker (`SP6-01`):** Implement Temporal cron `weekly_clustering_workflow.py` and `stp_opportunity_ranker.py` (`FR-7.6`, `FR-5.10`).
+4. **Weekly Failure Clustering & STP Ranker (`SP6-01`):** Implement Flowable timer-triggered `weekly_clustering_workflow.py` and `stp_opportunity_ranker.py` (`FR-7.6`, `FR-5.10`).
 5. **Hard-Negative Promoter, Ablation & ROC Sweep (`SP6-02`):** Implement `hard_negative_promoter.py`, `memory_ablation.py` (`memory_lift_delta`), `roc_threshold_sweep.py`, and `email_judge.py` (`FR-5.11`–`FR-5.14`, `FR-7.7`).
 6. **CI/CD Gate CLI & Telemetry Export (`SP6-03`):** Wire `evals/cli.py` into `.github/workflows/` to enforce non-regression and write `eval_run_metric` rows for the `ops-workbench` Eval Dashboard (`FR-5.2`–`FR-5.4`).
 

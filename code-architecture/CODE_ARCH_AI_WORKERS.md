@@ -1,17 +1,17 @@
 # Code Architecture: Backend — AI & Privacy Workers (`ai-workers`)
 
-> **Stack:** Python 3.12+, Temporal SDK 1.9.x, FastAPI 0.115.x, Pydantic v2, PyMuPDF (`fitz`), Redis 7, `pgvector`, `pytest-bdd`  
+> **Stack:** Python 3.12+, Flowable External Worker Client, FastAPI 0.115.x, Pydantic v2, PyMuPDF (`fitz`), Redis 7, `pgvector`, `pytest-bdd`  
 > **Implementation Plan:** [IMPLEMENTATION_PLAN_AI_WORKERS.md](../plans/IMPLEMENTATION_PLAN_AI_WORKERS.md) | **System Arch:** [ARCHITECTURE.md](../ARCHITECTURE.md)
 
 ---
 
 ## 1. Architectural Pattern: Durable Workflow + Zero-Egress Privacy Gate
 
-`trade-ai-workers` separates **durable orchestration** (`workflows/`), **stateless side-effect activities** (`activities/`), **local privacy enforcement** (`privacy/`), and **immutable Core Banking schemas** (`schemas/`).
+`trade-ai-workers` separates **Flowable External Worker polling** (`workers/`), **stateless task activities** (`activities/`), **local privacy enforcement** (`privacy/`), and **immutable Core Banking schemas** (`schemas/`).
 
 ```mermaid
 flowchart LR
-    WF["Temporal Workflow<br/>(trade_validation_workflow.py)<br/>Max 3 Retries Circuit Breaker"] --> A1["ingestion_activity<br/>(MS Graph, SHA-256, Entity Link)"]
+    WF["Flowable BPMN Process<br/>(trade-validation-process)<br/>Max 3 Retries Circuit Breaker"] --> A1["ingestion_activity<br/>(MS Graph, SHA-256, Entity Link)"]
     A1 --> A2["pii_masking_activity<br/>(detectors + pdf_redactor + Redis Vault)"]
     A2 --> GATE{"fail_closed_verifier<br/>(Residual PII == 0?)"}
     GATE -->|"Fail / Timeout"| EXC["Abort VLM -> EXCEPTION_QUEUE"]
@@ -25,7 +25,7 @@ flowchart LR
 
 | Package | Pattern / Responsibility | How It Is Used |
 | :--- | :--- | :--- |
-| **`workflows/`** | **Saga / Durable Execution + Circuit Breaker** | `trade_validation_workflow.py` orchestrates activities end-to-end, propagates OpenTelemetry `traceparent`, and caps schema-repair / citation-verification retries at **`max = 3`** (`FR-7.8`). On exhaustion, it preserves partial state and routes to `EXCEPTION_QUEUE`. |
+| **`workers/`** | **Flowable External Worker + Circuit Breaker** | `trade_task_handlers.py` polls Flowable External Worker topics, propagates OpenTelemetry `traceparent`, and respects Flowable's **`max = 3`** retry circuit breaker (`FR-7.8`). On exhaustion, Flowable routes the case to the `EXCEPTION_QUEUE` `UserTask`. |
 | **`activities/`** | **Idempotent Activity Units** | Thin wrappers calling `privacy/`, `memory/`, MinIO, `vLLM`, and `trade-core-api` `/internal/v1/*`. Retries are bounded and safe to replay. |
 | **`privacy/`** | **Pipeline + Fail-Closed Gate** | `detectors.py` (regex + directory + local NER/SLM) -> `token_vault.py` (stores encrypted `<CLIENT_NAME_1>` mappings in Redis `pii:vault:{trade_case_id}` with 24h TTL) -> `pdf_redactor.py` (PyMuPDF solid black-box PNGs) -> `fail_closed_verifier.py` (secondary scan; aborts LLM call on any error, timeout, or residual PII). |
 | **`memory/`** | **RAG Retriever + Scrubbing Gate** | `counterparty_retriever.py` queries `counterparty_memory_hint` (`pgvector` HNSW cosine) for `ACTIVE` layout hints by `issuer_template_id`. `pii_scrubber.py` enforces `0.0%` residual PII before any 4-eyes-verified diff is indexed. |

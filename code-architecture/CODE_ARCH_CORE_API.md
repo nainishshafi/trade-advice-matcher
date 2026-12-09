@@ -1,13 +1,13 @@
 # Code Architecture: Backend — Core Trade API (`core-api`)
 
-> **Stack:** Java 21 LTS (Virtual Threads), Spring Boot 3.3+, Spring Data JPA, Flyway 10.x, Resilience4j 2.2.x, `Cucumber-JVM`  
+> **Stack:** Java 21 LTS (Virtual Threads), Spring Boot 3.3+, Flowable 7.x (BPMN 2.0), Spring Data JPA, Flyway 10.x, Resilience4j 2.2.x, `Cucumber-JVM`  
 > **Implementation Plan:** [IMPLEMENTATION_PLAN_BACKEND_CORE.md](../plans/IMPLEMENTATION_PLAN_BACKEND_CORE.md) | **System Arch:** [ARCHITECTURE.md](../ARCHITECTURE.md)
 
 ---
 
 ## 1. Architectural Pattern: Modular Monolith with Ports & Adapters
 
-`trade-core-api` is structured as a **Spring Boot Modular Monolith** inside Zone A (Restricted VPC). Each business capability is an isolated package with explicit service interfaces—no cross-module direct repository access.
+`trade-core-api` is structured as a **Spring Boot Modular Monolith** inside Zone A (Restricted VPC), embedding **Flowable BPMN 2.0** to manage all automated service tasks, External Worker tasks, and human Maker/Checker `UserTask` queues. Each business capability is an isolated package with explicit service interfaces—no cross-module direct repository access.
 
 ```mermaid
 flowchart TB
@@ -32,7 +32,7 @@ flowchart TB
 | **`validation/`** | **Chain of Responsibility / Rule Registry** | Executes stateless, deterministic `GuardRule` implementations (`GUARD-MATH-001`, `GUARD-ISIN-001`, `GUARD-DATE-001`, `GUARD-TRANCHE-001`, product-specific rules) and `CitationConsistencyChecker` (`BAD_CITATION`). Every check emits a `validation_check_result` with its exact `rule_id`. |
 | **`temenos/`** | **Anti-Corruption Layer + Circuit Breaker** | Wraps Temenos T24 REST/OMS calls in Resilience4j (`@CircuitBreaker`, `@Retry`) and runs Blotter, Cash/Collateral, Suitability, and SSI checks concurrently on **Java 21 Virtual Threads** (`4.0s` P95 budget). |
 | **`routing/`** | **Policy / Strategy Pattern** | Evaluates per-field confidence thresholds (`issuer_template_profile`), hard-stop overrides (`FR-4.4`), T24 match status, and Redis rolling quarantine window (`quarantine:window:{id}`) to decide `AUTO_STAGE` vs `EXCEPTION_QUEUE`. |
-| **`hitl/`** | **State Machine + 4-Eyes Guard** | Enforces valid `trade_case.status` transitions, captures `hitl_correction_diff` + `dwell_time_ms` (rubber-stamping alert), and enforces `checker_id != maker_id` in service logic + PostgreSQL `chk_four_eyes_separation`. |
+| **`hitl/`** | **Flowable UserTask + 4-Eyes Guard** | Backs Flowable `OPS_MAKER` and `OPS_CHECKER` `UserTask` queues, enforces valid `trade_case.status` transitions, captures `hitl_correction_diff` + `dwell_time_ms` (rubber-stamping alert), and enforces `checker_id != maker_id` in service logic + PostgreSQL `chk_four_eyes_separation`. |
 | **`template/`** | **Versioned Registry + Read-Through Cache** | Manages `DRAFT -> PUBLISHED -> ROLLED_BACK` `issuer_template_profile` versions with Redis `tpl:active:{id}` caching (`15m` TTL). |
 | **`audit/`** | **Append-Only Hash Chain + Domain Event** | Computes `payload_hash` + `prev_event_hash` into monthly partitioned `audit_event` (`REVOKE UPDATE, DELETE, TRUNCATE`) and publishes Checker-released diffs to the 4-eyes Memory Gate. |
 

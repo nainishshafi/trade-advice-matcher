@@ -38,7 +38,7 @@ flowchart LR
 
 | ID | Work Item | Module | Req Trace |
 | :--- | :--- | :--- | :--- |
-| `SP1-01` | Provision Docker Compose & K8s base (PostgreSQL 16 + `pgvector`, Redis 7, MinIO AES-256, Temporal, Keycloak, OTel) | `infra/` | `NFR-8.1e`, `NFR-8.4` |
+| `SP1-01` | Provision Docker Compose & K8s base (PostgreSQL 16 + `pgvector`, Redis 7, MinIO AES-256, Flowable, Keycloak, OTel) | `infra/` | `NFR-8.1e`, `NFR-8.4` |
 | `SP1-02` | Implement Flyway baseline migrations (`trade_case`, `email_thread_message`, `document_artifact`, `audit_event` monthly partitions + WORM role) | `services/core-api` | `NFR-8.2`, `FR-6.4` |
 | `SP1-03` | Configure Keycloak OIDC realm, RBAC roles (`OPS_MAKER`, `OPS_CHECKER`, `OPS_LEAD`, `PLATFORM_ENG`, `COMPLIANCE_AUDITOR`), & Spring Security JWT validation | `services/core-api`, `apps/ops-workbench` | `NFR-8.1e` |
 | `SP1-04` | Build Mailbox Ingestion & Thread Consolidation Worker (MS Graph/IMAP, `Message-ID`/`References` grouping, `SHA-256` attachment dedup, idempotency key) | `services/ai-workers` | `FR-1.1`–`FR-1.3`, `NFR-8.4` |
@@ -57,7 +57,7 @@ flowchart LR
 | `SP2-02` | Build Local PII Masking Pipeline (regex/directory + local NER/SLM + PyMuPDF solid black-box pixel redaction + Redis Ephemeral Token Vault 24h TTL) | `services/ai-workers` | `NFR-8.1a`, `NFR-8.1b` |
 | `SP2-03` | Implement Fail-Closed Secondary Verifier Gate (aborts LLM inference on residual PII or timeout, routes to human review) | `services/ai-workers` | `NFR-8.1c` |
 | `SP2-04` | Build Multimodal Extraction & Normalization Agent (fixed Core Banking Pydantic v2 schema, `[x1,y1,x2,y2]` bboxes, `verbatim_text_span`, footnote-following `FR-4.8`) | `services/ai-workers` | `FR-2.1`–`FR-2.5`, `FR-4.0`, `FR-4.5`–`FR-4.8` |
-| `SP2-05` | Wire Temporal `trade_validation_workflow` with Per-Trade Retry Circuit Breaker (`max = 3`) | `services/ai-workers` | `FR-7.8` |
+| `SP2-05` | Wire Flowable `trade-validation-process` BPMN with Per-Trade Retry Circuit Breaker (`max = 3`) & External Workers | `services/core-api`, `services/ai-workers` | `FR-7.8` |
 
 **Sprint 2 Exit Gate:** Synthetic PII test suite achieves `>= 99.9%` masking recall and `0.0%` residual PII leakage; 15-page PDF extraction completes within P95 latency budget (`<= 26s` VLM stage).
 
@@ -116,7 +116,7 @@ flowchart LR
 
 | ID | Work Item | Module | Req Trace |
 | :--- | :--- | :--- | :--- |
-| `SP6-01` | Build Weekly Failure Clustering Temporal Cron (`AGENT_EXTRACTION_ERROR`, `MAKER_EVALUATION_ERROR`, `POST_BOOKING_BREAK`) + STP-Opportunity Ranker | `services/eval-engine` | `FR-7.6`, `FR-5.10` |
+| `SP6-01` | Build Weekly Failure Clustering Flowable Timer Job (`AGENT_EXTRACTION_ERROR`, `MAKER_EVALUATION_ERROR`, `POST_BOOKING_BREAK`) + STP-Opportunity Ranker | `services/eval-engine`, `services/core-api` | `FR-7.6`, `FR-5.10` |
 | `SP6-02` | Implement Adversarial Golden Set Enrichment, ROC Threshold Sweep, & Memory Ablation Eval (`memory_lift_delta`) | `services/eval-engine` | `FR-5.11`–`FR-5.14`, `FR-7.7` |
 | `SP6-03` | Enforce CI/CD Pre-Deployment Gate (95% Wilson CI per template, McNemar's paired test $p < 0.05$, `0%` residual PII, P95 `<= 45s`) | `services/eval-engine`, `.github/workflows/` | `FR-5.2`–`FR-5.4` |
 | `SP6-04` | Build Eval & Telemetry Dashboard (Citation usage, token/retry cost ratio `<= 5%`, template drift alerts) + Tiered Escalation Incident integration | `apps/ops-workbench`, `infra/` | `FR-5.7`–`FR-5.9`, `FR-7.10` |
