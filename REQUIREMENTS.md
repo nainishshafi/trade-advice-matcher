@@ -44,7 +44,7 @@ Build an **agentic validation and booking-staging pipeline** that combines multi
 
 | Persona | Role & Responsibilities | Primary Interaction |
 | :--- | :--- | :--- |
-| **Operations Maker** | Reviews flagged exceptions, verifies low-confidence fields against source PDFs, resolves discrepancies with RMs/brokers, and stages trades. | Annotated Exception Queue UI, Side-by-Side PDF Viewer, Pre-drafted Email Editor |
+| **Operations Maker (`OPS_MAKER` — Exception Path Only)** | Invoked **only** when a trade fails Auto-Stage (`EXCEPTION_QUEUE`). Verifies low-confidence fields, resolves discrepancies with RMs/brokers, and stages trades so `OPS_CHECKER` never approves their own edits. (On `AUTO_STAGED` trades, the Agent acts as Maker.) | Annotated Exception Queue UI, Side-by-Side PDF Viewer, Pre-drafted Email Editor |
 | **Operations Checker (4-Eyes)** | Performs independent second-level verification on staged trades (both Auto-Staged and Maker-corrected) before final booking release. | 4-Eyes Release Queue in Core Banking / Staging UI |
 | **Relationship Manager (RM)** | Originates pre-trade order tickets in the RM blotter; responds to discrepancy queries regarding client instructions or spreads. | RM Blotter, Discrepancy Query Emails |
 | **External Broker / EAM** | Sends execution advices, term sheets, and confirmations via email; receives discrepancy queries. | Email |
@@ -91,8 +91,8 @@ flowchart TD
     2. *Bespoke Payoff Terms:* `Strike`, `Barrier` levels, `Observation Frequency`, and `Coupon` terms for accurate booking and product suitability checks.
     3. *Settlement & Fee Details:* `Counterparty SSI` (custodian, depository, BIC/account) and `Commission/Retrocession` to validate against master SSIs and fee schedules.
 
-### Stage 3: Deterministic Validation & Enrichment (Tool Calls)
-Before any human queue is touched, the validation agent must invoke core banking / OMS APIs (e.g., Temenos T24) via read-only/staging tool calls:
+### Stage 3: Deterministic Validation & Enrichment (Deterministic Service Calls — Zero Autonomous LLM Tooling)
+Before any human queue is touched, the deterministic validation service (orchestrated by Flowable BPMN, **never** by autonomous LLM tool-calling) must invoke core banking / OMS APIs (e.g., Temenos T24) via read-only/staging calls:
 * **FR-3.1 Blotter vs. Advice Reconciliation:** Compare extracted execution advice fields against the RM's pre-trade order ticket (instrument, direction, notional, price/spread, trade date, settlement date, commission/retrocession).
 * **FR-3.2 Pre-Settlement Checks:**
   * Verify **Cash / Collateral Sufficiency** in the client's settlement account.

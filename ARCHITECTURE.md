@@ -16,9 +16,11 @@ This document defines the production architecture for the **Bespoke Security Ord
 | :--- | :--- | :--- |
 | **Polyglot Core + AI Boundary** | **Java 21+ (Spring Boot 3.3+)** for Core API, Flowable, T24 integration, 4-Eyes RBAC, & Audit; **Python 3.12+** for AI/VLM extraction, PII masking, & Evals | Banking core integrations, strict type-safe domain rules, Flowable BPMN tasks, and 4-eyes state machines leverage Spring Boot + Virtual Threads; multimodal PDF/OCR, local NER/SLM, and statistical evals (`Wilson CI`, `McNemar`) leverage Python's ML ecosystem. Clear boundary via Flowable External Worker / internal REST. |
 | **Air-Gapped On-Prem AI** | **Zero External Egress** (On-Prem / Private VPC GPU cluster serving local VLMs & SLMs) | Eliminates third-party data residency risk while still enforcing the **Local Pre-LLM PII Masking + Visual Redaction Gate** internally so Counterparty Memory, Mistake Ledgers, and Golden Datasets never store raw client PII. |
-| **Workflow Orchestration** | **Flowable** (BPMN 2.0 / Spring Boot Starter) backed by PostgreSQL | Java-native workflow & task engine managing all automated service tasks, per-trade **Retry Circuit Breakers (max 3)**, human Maker/Checker `UserTask` queues, bounded T24 retries, dead-letter escalation, and weekly failure clustering timer jobs. |
+| **Workflow Orchestration** | **Flowable** (BPMN 2.0 / Spring Boot Starter) backed by PostgreSQL — **no LangChain / LangGraph** | Unlike LLM-driven LangChain/LangGraph loops, Flowable provides deterministic, auditable BPMN control flow, native `OPS_MAKER`/`OPS_CHECKER` `UserTask` queues with SLA timers, Java/Spring Boot alignment, per-trade **Retry Circuit Breakers (max 3)**, dead-letter escalation, and weekly clustering timer jobs. |
 | **Unified Persistence** | **PostgreSQL 16+** (`ACID` + `JSONB` + `pgvector`) + **Redis 7+** + **MinIO (S3)** | Single relational ACID store for trade state, immutable 7-year audit logs, and `pgvector` embeddings for Counterparty Memory—avoiding a separate vector DB operational silo. Redis serves as the ephemeral PII Token Vault (TTL) and distributed lock/cache. |
 | **Frontend Workbench** | **React 19 + Next.js 15 (App Router)** | Server-authenticated BFF pattern keeps Keycloak OIDC tokens off the browser (`HttpOnly` cookies) while delivering a responsive Maker Exception Queue, PDF.js bounding-box highlighter, and Template Management UI. |
+| **Zero Autonomous LLM Tool Use** | **Passive JSON Output Only** (No LLM Tool-Calling; Flowable + `core-api` execute all APIs) | Prevents out-of-control loops, indirect prompt injection, and unauthorized T24/SQL/SMTP actions. The VLM emits passive JSON only; Flowable BPMN + deterministic Java `core-api` delegates execute all T24, DB, and approved email calls behind `max = 3` circuit breakers and 4-eyes RBAC. |
+| **Deterministic, Versioned Prompts** | **Versioned System Templates + `vLLM` Guided JSON + Grounded Memory Slots** | Ensures immutable Core Banking schema compliance (`FR-4.0`), defends against indirect prompt injection via strict data delimiters, and enables reproducible **McNemar ($p < 0.05$) & Wilson CI** CI/CD gating—while injecting only 4-eyes-verified `pgvector` Counterparty Memory and versioned `issuer_template_profile` instructions. |
 
 ---
 
@@ -220,7 +222,7 @@ flowchart TD
 
 * **External Worker Tasks (`ai-workers`, `eval-engine`):** Long-running Python ML/document tasks (`Entity Linking`, `PII Masking`, `VLM Extraction`, `Memory Scrubbing`, and `Weekly Clustering`) poll Flowable topics without blocking Java threads.
 * **JavaDelegates (`core-api`):** Fast, transactional Zone A tasks (`Deterministic Guards`, `Citation Gate`, `T24 Parallel Checks`, `Audit Log`, `Quarantine Check`) execute inside Spring Boot with Java 21 Virtual Threads.
-* **Human `UserTask`s (`ops-workbench`):** `OPS_MAKER` and `OPS_CHECKER` queues are native Flowable `UserTask`s with candidate groups, SLA timers, and the `checker_id != maker_id` 4-eyes constraint.
+* **Human `UserTask`s (`ops-workbench`):** On the **Auto-Stage** path, the Agent acts as Maker and routes directly to the `OPS_CHECKER` `UserTask` (`maker_id IS NULL`). `OPS_MAKER` `UserTask`s are created **only** for `EXCEPTION_QUEUE` trades so `OPS_CHECKER` never edits and approves their own manual fix (`checker_id != maker_id`). Both queues use native Flowable candidate groups and SLA timers.
 
 ---
 
@@ -284,6 +286,18 @@ erDiagram
 * **In Transit & At Rest:** TLS 1.3 (including mTLS between internal services) and AES-256 encryption (PostgreSQL TDE/disk encryption, MinIO SSE-KMS, Redis TLS + encrypted values).
 * **Ephemeral Token Vault:** Redis stores `pii:vault:{trade_case_id}:{token_id}` with a strict 24-hour TTL; PII is re-hydrated *only* inside `trade-core-api` for T24 API calls and authenticated Maker/Checker UI rendering.
 * **Memory & Golden Set Hygiene:** `counterparty_memory_hint`, `mistake_ledger_entry`, and Golden Datasets undergo automated NER/regex scrubbing before persistence (`0.0%` residual PII tolerance).
+
+### 7.3 AI Security & OWASP LLM Safeguards
+
+| Threat Vector | Architectural Safeguards Enforced |
+| :--- | :--- |
+| **Prompt Injection** | No raw user chat prompt reaches the VLM; prompts use versioned system templates with strict data delimiters, `vLLM` guided JSON schema decoding, and strict Pydantic v2 validation (`FR-4.0`). |
+| **Indirect Prompt Injection** | Email bodies, OCR text, and PDF pages are isolated as untrusted data; **4-Eyes Memory Gate (`FR-7.3`)** prevents unverified edits from poisoning `counterparty_memory_hint`; **Citation Verification Gate (`FR-4.6`, `FR-4.9`)** requires `verbatim_text_span` inside `[x1, y1, x2, y2]` to deterministically normalize to the emitted value (`BAD_CITATION` blocks Auto-Stage). |
+| **Data Exfiltration** | **Air-gapped On-Prem GPU (`NFR-8.1c`)** + K8s zero-egress `NetworkPolicy` on `K8S_GPU` & `DataNet`; Pre-LLM PII masking + fail-closed verifier gate; no external URL/image rendering in `ops-workbench` or email drafts. |
+| **Excessive Agency** | LLM **cannot** book trades or send external emails; Flowable BPMN enforces **4-Eyes Checker Release (`checker_id != maker_id`)** for T24 booking (`FR-6.4`), explicit human approval for query emails, and a **max 3 retry circuit breaker (`FR-7.8`)**. |
+| **Insecure Tool Use** | The VLM has **zero direct tool, SQL, or T24 access**—it only emits passive JSON. All T24 calls, DB writes, and email sends execute in deterministic `core-api` Java code behind `@PreAuthorize` RBAC, Resilience4j, and parameterized queries. |
+| **Harmful Content** | Pre-drafted broker/RM emails use domain-constrained discrepancy templates, pass PII/policy checks, require human Maker/Checker review before sending, and are scored by offline tone/quality evals (`>= 4.5 / 5.0`). |
+| **Sensitive-Data Disclosure** | Zone A vs. Zone B isolation, solid black-box PDF pixel redaction, Redis Ephemeral Token Vault (`24h` TTL), `0.0%` residual PII gate on memory/logs/Golden Set (`NFR-8.1d`), TLS 1.3 + AES-256, and Next.js BFF `HttpOnly` cookies. |
 
 ---
 
@@ -423,3 +437,15 @@ trade-advice-matcher/
   * `tasks_missing_citation` (Alert if `> 0`) and `tasks_ignoring_citation` (Hard-block on Auto-Stage).
   * `input_tokens`, `output_tokens`, `cached_tokens`, `retry_token_ratio` (Alert if `> 5.0%`), and P95 latency (`<= 45s`).
 * **Offline CI/CD Gate (GitHub Actions / GitLab CI):** Every change to prompts, model versions, OCR engines, or deterministic rules runs `trade-eval-engine` against the anonymized Golden Dataset. Promotion is blocked if Critical-Field EM drops, any synthetic guardrail case leaks, `Residual PII > 0%`, or McNemar's test shows regression.
+
+### 12.1 Production Monitoring, Root-Cause Analysis (RCA) & Remediation Playbook
+
+| Dimension | Detection Signal & Alert Threshold | Root-Cause Analysis (RCA) Path | Automated & Lead Remediation |
+| :--- | :--- | :--- | :--- |
+| **Quality Drift** | Per-`issuer_template_id` EM drop, `ECE > 0.03`, `False Exception > 15%`, or any `False Auto-Stage` (`>= 0.1%`) | Stratify `eval_run_metric` + `mistake_ledger_entry` by `issuer_template_id`, `field_name`, and `root_cause_code`; inspect `hitl_correction_diff` & Wilson CIs. | **Auto-Quarantine** (`>= 3` fails / `> 15%` / `False Auto-Stage`), pause stale hints (`TEMPLATE_DRIFT`), run Weekly Clustering + ROC threshold sweep, require **20-trade burn-in** (`FR-7.9`, `FR-7.11`). |
+| **Retrieval Degradation** | Template hit `< 95%`, Blotter `Precision@1 < 98%`, `tasks_ignoring_citation > 1%` (`> 0%` on Auto-Stage) | Check `pgvector` HNSW recall, `counterparty_memory_hint` `memory_lift_delta`, and `t24:ssi:*` Redis cache staleness. | Pause low-lift hints (`status = 'PAUSED'`), invalidate stale Redis SSI cache, re-run `memory_ablation.py`, and route affected cases to `EXCEPTION_QUEUE`. |
+| **Safety Violations** | `tasks_missing_citation > 0`, `BAD_CITATION`, `Residual PII > 0.0%`, guard failure, or rubber-stamp alert | Inspect `field_citation` + `validation_check_result` (`rule_id`), fail-closed verifier logs in Loki, and `dwell_time_ms` in `hitl_correction_diff`. | **Hard-block Auto-Stage** (`FR-4.9`, `FR-5.6`), abort VLM egress on residual PII (`NFR-8.1c`), tighten confidence thresholds, and surface inline Maker warnings (`FR-7.4`). |
+| **Latency** | End-to-end P95 `> 45s`, VLM stage `> 26s`, or T24 stage `> 4s` | Trace W3C `traceparent` in OpenTelemetry across `ingestion` -> `Flowable` -> `ai-workers` -> `core-api` -> `T24` to isolate slow stage or GPU queue depth. | Enable parallel page-batching & prefix caching on `vLLM`, scale `ai-workers` External Worker pods, verify Java Virtual Threads on T24 calls, and enforce `max = 3` retry cap. |
+| **Availability** | `vLLM` / SLM 5xx, T24 Resilience4j circuit breaker `OPEN`, Flowable External Worker backlog, or mailbox lag | Check K8s pod health (`K8S_GPU`, `core-api`), Resilience4j state metrics, PostgreSQL/Redis Sentinel failover, and Flowable dead-letter jobs. | Bounded retries + dead-letter queue (`NFR-8.4`), fail-closed fallback to `EXCEPTION_QUEUE` (manual Maker review continues unaffected), and Tier 3 incident ticket creation (`FR-7.10`). |
+| **Token Consumption** | `retry_token_ratio > 5.0%`, prompt-cache hit-rate drop, or per-trade token spike | Query `extracted_trade_payload.token_usage` (`cached_tokens`, `retry_tokens`) grouped by `issuer_template_id` and `attempt_no`. | Enforce **Per-Trade Retry Circuit Breaker (`max = 3`)** (`FR-7.8`), quarantine looping templates, fix `vLLM` prefix-cache alignment, and cap OCR page-resolution bloat. |
+| **Cost** | USD cost per staged trade `> Budget SLA` or Pareto regression in `model_pareto.py` | Combine `token_usage` + `vLLM` GPU utilization by `model_id`/`model_version` and `sub_product_type` to find over-sized model routing. | Route simple email classification/extraction to lightweight SLM, reserve heavy VLM for complex scanned tables (`FR-5.5`), and raise Auto-Stage rate via STP-Opportunity Ranker (`FR-5.10`). |
