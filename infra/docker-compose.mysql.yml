@@ -1,0 +1,37 @@
+# MySQL 8.4 override for local development (`docker compose -f infra/docker-compose.yml -f infra/docker-compose.mysql.yml up -d mysql redis`)
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: trade-mysql
+    environment:
+      MYSQL_DATABASE: trade_matcher
+      MYSQL_USER: ${MYSQL_USER:-trade_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-dev_only_mysql_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-dev_only_mysql_root_password}
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysqldata:/var/lib/mysql
+      - ./mockdata/mysql_seed.sql:/docker-entrypoint-initdb.d/01_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  core-api:
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: mysql
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/trade_matcher?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-trade_app}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-dev_only_mysql_password}
+
+volumes:
+  mysqldata:

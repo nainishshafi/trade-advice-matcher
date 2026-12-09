@@ -1,0 +1,120 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: trade-postgres
+    environment:
+      POSTGRES_DB: trade_matcher
+      POSTGRES_USER: ${POSTGRES_USER:-trade_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev_only_pg_password}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-trade_app} -d trade_matcher"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: trade-redis
+    command: ["redis-server", "--appendonly", "no", "--requirepass", "${REDIS_PASSWORD:-dev_only_redis_password}"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-dev_only_redis_password} ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
+    container_name: trade-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dev_only_minio_password}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - miniodata:/data
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: trade-keycloak
+    command: start-dev
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-dev_only_kc_password}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8180:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  core-api:
+    build:
+      context: ../services/core-api
+    container_name: trade-core-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/trade_matcher
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-trade_app}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-dev_only_pg_password}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-dev_only_redis_password}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/trade-matcher/protocol/openid-connect/certs
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-mtls-token}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  ai-workers:
+    build:
+      context: ../services/ai-workers
+    container_name: trade-ai-workers
+    depends_on:
+      - core-api
+      - redis
+      - minio
+    environment:
+      FLOWABLE_BASE_URL: http://core-api:8080/flowable-rest
+      CORE_API_BASE_URL: http://core-api:8080
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-mtls-token}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-dev_only_redis_password}@redis:6379/0
+      PII_VAULT_KEY: ${PII_VAULT_KEY:-dev-ephemeral-vault-key-32bytes!}
+    ports:
+      - "127.0.0.1:8090:8090"
+
+  ops-workbench:
+    build:
+      context: ../apps/ops-workbench
+    container_name: trade-ops-workbench
+    depends_on:
+      core-api:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
+    environment:
+      CORE_API_BASE_URL: http://core-api:8080
+      KEYCLOAK_ISSUER_URL: http://keycloak:8080/realms/trade-matcher
+      KEYCLOAK_PUBLIC_ISSUER_URL: http://localhost:8180/realms/trade-matcher
+      KEYCLOAK_CLIENT_ID: ops-workbench
+      WORKBENCH_BASE_URL: http://localhost:3000
+      WORKBENCH_SESSION_SECRET: ${WORKBENCH_SESSION_SECRET:-dev-session-secret-32-bytes-minimum!}
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  pgdata:
+  miniodata:

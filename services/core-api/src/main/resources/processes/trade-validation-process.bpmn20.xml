@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+             xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC"
+             xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI"
+             targetNamespace="http://bank.com/trade/bpmn">
+
+    <error id="errPiiAbort" errorCode="FAIL_CLOSED_PII_ABORT"/>
+    <error id="errRetryExhausted" errorCode="RETRY_EXHAUSTED"/>
+
+    <process id="tradeValidationProcess" name="Trade Advice Validation Process" isExecutable="true">
+
+        <startEvent id="startTradeEvent" name="Trade Ingested"/>
+
+        <sequenceFlow id="flowToPiiMask" sourceRef="startTradeEvent" targetRef="piiMaskExternalTask"/>
+
+        <serviceTask id="piiMaskExternalTask"
+                     name="PII Masking &amp; Pixel Redaction (Zone A -&gt; B)"
+                     flowable:type="external-worker"
+                     flowable:topic="pii-masking-task"/>
+
+        <boundaryEvent id="piiAbortBoundary"
+                       name="Fail-Closed PII Abort"
+                       attachedToRef="piiMaskExternalTask"
+                       cancelActivity="true">
+            <errorEventDefinition errorRef="errPiiAbort"/>
+        </boundaryEvent>
+        <sequenceFlow id="flowPiiAbortToMaker" sourceRef="piiAbortBoundary" targetRef="opsMakerTask">
+            <extensionElements>
+                <flowable:executionListener event="take" delegateExpression="${errorBoundaryExceptionListener}"/>
+            </extensionElements>
+        </sequenceFlow>
+
+        <boundaryEvent id="piiRetryBoundary"
+                       name="PII Retry Exhausted"
+                       attachedToRef="piiMaskExternalTask"
+                       cancelActivity="true">
+            <errorEventDefinition errorRef="errRetryExhausted"/>
+        </boundaryEvent>
+        <sequenceFlow id="flowPiiRetryToMaker" sourceRef="piiRetryBoundary" targetRef="opsMakerTask">
+            <extensionElements>
+                <flowable:executionListener event="take" delegateExpression="${errorBoundaryExceptionListener}"/>
+            </extensionElements>
+        </sequenceFlow>
+
+        <sequenceFlow id="flowToVlmExtract" sourceRef="piiMaskExternalTask" targetRef="vlmExtractExternalTask"/>
+
+        <serviceTask id="vlmExtractExternalTask"
+                     name="VLM Canonical Extraction (Zone B)"
+                     flowable:type="external-worker"
+                     flowable:topic="vlm-extraction-task"/>
+
+        <boundaryEvent id="vlmRetryBoundary"
+                       name="VLM Retry Exhausted"
+                       attachedToRef="vlmExtractExternalTask"
+                       cancelActivity="true">
+            <errorEventDefinition errorRef="errRetryExhausted"/>
+        </boundaryEvent>
+        <sequenceFlow id="flowVlmRetryToMaker" sourceRef="vlmRetryBoundary" targetRef="opsMakerTask">
+            <extensionElements>
+                <flowable:executionListener event="take" delegateExpression="${errorBoundaryExceptionListener}"/>
+            </extensionElements>
+        </sequenceFlow>
+
+        <sequenceFlow id="flowToDeterministicGuards" sourceRef="vlmExtractExternalTask" targetRef="deterministicValidationTask"/>
+
+        <serviceTask id="deterministicValidationTask"
+                     name="Online Deterministic Guards &amp; Citation Gate"
+                     flowable:delegateExpression="${deterministicValidationDelegate}"/>
+
+        <sequenceFlow id="flowToTemenosRecon" sourceRef="deterministicValidationTask" targetRef="temenosReconTask"/>
+
+        <serviceTask id="temenosReconTask"
+                     name="Temenos T24 Parallel Reconciliation"
+                     flowable:delegateExpression="${temenosReconciliationDelegate}"/>
+
+        <sequenceFlow id="flowToRiskRouting" sourceRef="temenosReconTask" targetRef="riskRoutingTask"/>
+
+        <serviceTask id="riskRoutingTask"
+                     name="Risk-Based Routing &amp; Quarantine Gate"
+                     flowable:delegateExpression="${riskRoutingDelegate}"/>
+
+        <sequenceFlow id="flowToRoutingGateway" sourceRef="riskRoutingTask" targetRef="routingGateway"/>
+
+        <exclusiveGateway id="routingGateway" name="Auto-Stage vs Exception Queue" default="flowExceptionQueue"/>
+
+        <sequenceFlow id="flowAutoStage" name="AUTO_STAGE" sourceRef="routingGateway" targetRef="opsCheckerTask">
+            <conditionExpression xsi:type="tFormalExpression"><![CDATA[${routingDecision == 'AUTO_STAGE'}]]></conditionExpression>
+        </sequenceFlow>
+
+        <sequenceFlow id="flowExceptionQueue" name="EXCEPTION_QUEUE" sourceRef="routingGateway" targetRef="opsMakerTask">
+            <conditionExpression xsi:type="tFormalExpression"><![CDATA[${routingDecision == 'EXCEPTION_QUEUE'}]]></conditionExpression>
+        </sequenceFlow>
+
+        <userTask id="opsMakerTask"
+                  name="OPS_MAKER Exception Review &amp; Stage"
+                  flowable:candidateGroups="OPS_MAKER"/>
+
+        <sequenceFlow id="flowMakerToChecker" sourceRef="opsMakerTask" targetRef="opsCheckerTask"/>
+
+        <userTask id="opsCheckerTask"
+                  name="OPS_CHECKER 4-Eyes Release Gate"
+                  flowable:candidateGroups="OPS_CHECKER"/>
+
+        <sequenceFlow id="flowToCheckerGateway" sourceRef="opsCheckerTask" targetRef="checkerDecisionGateway"/>
+
+        <exclusiveGateway id="checkerDecisionGateway" name="Checker Approved or Rejected" default="flowCheckerRejected"/>
+
+        <sequenceFlow id="flowCheckerApproved" name="RELEASED" sourceRef="checkerDecisionGateway" targetRef="temenosBookingTask">
+            <conditionExpression xsi:type="tFormalExpression"><![CDATA[${checkerDecision == 'RELEASED'}]]></conditionExpression>
+        </sequenceFlow>
+
+        <sequenceFlow id="flowCheckerRejected" name="REJECTED" sourceRef="checkerDecisionGateway" targetRef="opsMakerTask">
+            <conditionExpression xsi:type="tFormalExpression"><![CDATA[${checkerDecision == 'REJECTED'}]]></conditionExpression>
+        </sequenceFlow>
+
+        <serviceTask id="temenosBookingTask"
+                     name="Temenos T24 Booking Release &amp; 4-Eyes Memory Gate"
+                     flowable:delegateExpression="${temenosBookingDelegate}"/>
+
+        <sequenceFlow id="flowToReleasedEnd" sourceRef="temenosBookingTask" targetRef="releasedEndEvent"/>
+
+        <endEvent id="releasedEndEvent" name="Trade Released to T24"/>
+
+    </process>
+
+    <bpmndi:BPMNDiagram id="BPMNDiagram_tradeValidationProcess">
+        <bpmndi:BPMNPlane id="BPMNPlane_tradeValidationProcess" bpmnElement="tradeValidationProcess">
+            <bpmndi:BPMNShape id="BPMNShape_startTradeEvent" bpmnElement="startTradeEvent">
+                <omgdc:Bounds x="100" y="182" width="36" height="36"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_piiMaskExternalTask" bpmnElement="piiMaskExternalTask">
+                <omgdc:Bounds x="190" y="160" width="130" height="80"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_piiAbortBoundary" bpmnElement="piiAbortBoundary">
+                <omgdc:Bounds x="212" y="222" width="36" height="36"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_piiRetryBoundary" bpmnElement="piiRetryBoundary">
+                <omgdc:Bounds x="262" y="222" width="36" height="36"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_vlmExtractExternalTask" bpmnElement="vlmExtractExternalTask">
+                <omgdc:Bounds x="370" y="160" width="130" height="80"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_vlmRetryBoundary" bpmnElement="vlmRetryBoundary">
+                <omgdc:Bounds x="417" y="222" width="36" height="36"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_deterministicValidationTask" bpmnElement="deterministicValidationTask">
+                <omgdc:Bounds x="550" y="160" width="130" height="80"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_temenosReconTask" bpmnElement="temenosReconTask">
+                <omgdc:Bounds x="730" y="160" width="130" height="80"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_riskRoutingTask" bpmnElement="riskRoutingTask">
+                <omgdc:Bounds x="910" y="160" width="130" height="80"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_routingGateway" bpmnElement="routingGateway" isMarkerVisible="true">
+                <omgdc:Bounds x="1090" y="175" width="50" height="50"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_opsMakerTask" bpmnElement="opsMakerTask">
+                <omgdc:Bounds x="1050" y="330" width="130" height="80"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_opsCheckerTask" bpmnElement="opsCheckerTask">
+                <omgdc:Bounds x="1220" y="160" width="130" height="80"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_checkerDecisionGateway" bpmnElement="checkerDecisionGateway" isMarkerVisible="true">
+                <omgdc:Bounds x="1400" y="175" width="50" height="50"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_temenosBookingTask" bpmnElement="temenosBookingTask">
+                <omgdc:Bounds x="1500" y="160" width="130" height="80"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_releasedEndEvent" bpmnElement="releasedEndEvent">
+                <omgdc:Bounds x="1680" y="182" width="36" height="36"/>
+            </bpmndi:BPMNShape>
+
+            <bpmndi:BPMNEdge id="BPMNEdge_flowToPiiMask" bpmnElement="flowToPiiMask">
+                <omgdi:waypoint x="136" y="200"/>
+                <omgdi:waypoint x="190" y="200"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowPiiAbortToMaker" bpmnElement="flowPiiAbortToMaker">
+                <omgdi:waypoint x="230" y="258"/>
+                <omgdi:waypoint x="230" y="390"/>
+                <omgdi:waypoint x="1050" y="390"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowPiiRetryToMaker" bpmnElement="flowPiiRetryToMaker">
+                <omgdi:waypoint x="280" y="258"/>
+                <omgdi:waypoint x="280" y="370"/>
+                <omgdi:waypoint x="1050" y="370"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowToVlmExtract" bpmnElement="flowToVlmExtract">
+                <omgdi:waypoint x="320" y="200"/>
+                <omgdi:waypoint x="370" y="200"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowVlmRetryToMaker" bpmnElement="flowVlmRetryToMaker">
+                <omgdi:waypoint x="435" y="258"/>
+                <omgdi:waypoint x="435" y="350"/>
+                <omgdi:waypoint x="1050" y="350"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowToDeterministicGuards" bpmnElement="flowToDeterministicGuards">
+                <omgdi:waypoint x="500" y="200"/>
+                <omgdi:waypoint x="550" y="200"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowToTemenosRecon" bpmnElement="flowToTemenosRecon">
+                <omgdi:waypoint x="680" y="200"/>
+                <omgdi:waypoint x="730" y="200"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowToRiskRouting" bpmnElement="flowToRiskRouting">
+                <omgdi:waypoint x="860" y="200"/>
+                <omgdi:waypoint x="910" y="200"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowToRoutingGateway" bpmnElement="flowToRoutingGateway">
+                <omgdi:waypoint x="1040" y="200"/>
+                <omgdi:waypoint x="1090" y="200"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowAutoStage" bpmnElement="flowAutoStage">
+                <omgdi:waypoint x="1140" y="200"/>
+                <omgdi:waypoint x="1220" y="200"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowExceptionQueue" bpmnElement="flowExceptionQueue">
+                <omgdi:waypoint x="1115" y="225"/>
+                <omgdi:waypoint x="1115" y="330"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowMakerToChecker" bpmnElement="flowMakerToChecker">
+                <omgdi:waypoint x="1180" y="370"/>
+                <omgdi:waypoint x="1285" y="370"/>
+                <omgdi:waypoint x="1285" y="240"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowToCheckerGateway" bpmnElement="flowToCheckerGateway">
+                <omgdi:waypoint x="1350" y="200"/>
+                <omgdi:waypoint x="1400" y="200"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowCheckerApproved" bpmnElement="flowCheckerApproved">
+                <omgdi:waypoint x="1450" y="200"/>
+                <omgdi:waypoint x="1500" y="200"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowCheckerRejected" bpmnElement="flowCheckerRejected">
+                <omgdi:waypoint x="1425" y="225"/>
+                <omgdi:waypoint x="1425" y="440"/>
+                <omgdi:waypoint x="1115" y="440"/>
+                <omgdi:waypoint x="1115" y="410"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowToReleasedEnd" bpmnElement="flowToReleasedEnd">
+                <omgdi:waypoint x="1630" y="200"/>
+                <omgdi:waypoint x="1680" y="200"/>
+            </bpmndi:BPMNEdge>
+        </bpmndi:BPMNPlane>
+    </bpmndi:BPMNDiagram>
+</definitions>

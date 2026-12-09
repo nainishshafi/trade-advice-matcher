@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trade-eval-engine"
+version = "0.1.0"
+description = "Offline Golden Dataset CI/CD gating, statistical evaluation, and weekly failure clustering for Trade Advice Matcher"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[project.scripts]
+eval-gate = "evals.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["evals*", "clustering*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

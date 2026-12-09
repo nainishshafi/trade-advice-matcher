@@ -40,10 +40,11 @@ flowchart TB
 
 1. **No Localized Drift:** A high global average cannot hide a broken broker layout because `wilson_ci.py` stratifies every metric by `issuer_template_id` (`FR-5.3`).
 2. **Zero Tolerance Gates:** Any synthetic guardrail leak (`< 100%` catch), any `tasks_missing_citation > 0`, or any `residual_pii_rate > 0.0%` causes `evals/cli.py` to exit non-zero immediately.
-3. **Telemetry Persistence:** Every CI, Shadow, and Daily Online run writes a row to `eval_run_metric` in PostgreSQL, powering the `ops-workbench` Eval & Telemetry Dashboard.
+3. **RCA & Cost/Retrieval Safeguards (`ARCHITECTURE.md` §12.1):** Negative `memory_lift_delta` or `tasks_ignoring_citation > 0%` pauses low-lift `counterparty_memory_hint` rows (`status = 'PAUSED'`), while `model_pareto.py` and `retry_token_ratio` (`<= 5.0%`) guide SLM-vs-VLM routing for cost SLA compliance.
+4. **Telemetry Persistence:** Every CI, Shadow, and Daily Online run writes a row to `eval_run_metric` in PostgreSQL, powering the `ops-workbench` Eval & Telemetry Dashboard.
 
 ---
 
 ## 4. How Testing Binds to the Architecture
 * **Unit Tests (`tests/unit/`):** Verify Wilson CI edge cases, McNemar exact $p$-value math, IoU geometry, and ECE binning.
-* **BDD (`pytest-bdd` in `tests/bdd/`):** Binds `@evals` and `@feedback-loop` scenarios from [05_feedback_loop_memory_and_escalation.feature](../features/05_feedback_loop_memory_and_escalation.feature) and [06_template_management_and_evals.feature](../features/06_template_management_and_evals.feature).
+* **BDD (`pytest-bdd` in `tests/bdd/`):** Binds `@evals`, `@feedback-loop`, and `@resilience` scenarios from [05_feedback_loop_memory_and_escalation.feature](../features/05_feedback_loop_memory_and_escalation.feature), [06_template_management_and_evals.feature](../features/06_template_management_and_evals.feature), and [09_production_rca_and_operational_resilience.feature](../features/09_production_rca_and_operational_resilience.feature).

@@ -33,14 +33,16 @@ flowchart LR
 
 ---
 
-## 3. How Privacy & Extraction Interact
+## 3. How Privacy, Security & Extraction Interact
 
 1. **No Raw PII Crosses to `vLLM`:** Even though `vLLM` runs on-prem/air-gapped, `extraction_activity.py` only ever receives **tokenized text** and **pixel-redacted PNGs** from `s3://redacted-pages/`.
-2. **In-VPC Re-Hydration:** Only `core_api_activity.py` (running inside Zone A) reads `pii:vault:{trade_case_id}` from Redis to re-hydrate client/account fields immediately before calling `trade-core-api`.
-3. **Multi-Span Citations & Footnotes:** Extraction prompts + Pydantic validators require `[x1, y1, x2, y2]` + `verbatim_text_span` on every field, plus `footnote_spans` when a table cell references a footnote or appendix (`FR-4.8`).
+2. **Zero Autonomous Tool Use & Guided JSON (`ARCHITECTURE.md` §7.3):** The VLM emits **passive JSON only** (no direct SQL, T24, or SMTP tool access) using versioned prompt templates with strict untrusted-data delimiters, `vLLM` guided JSON decoding, and Pydantic v2 validation.
+3. **Memory & Instruction Injection:** `extraction_activity.py` assembles context from 4-eyes-verified `ACTIVE` `counterparty_memory_hint` rows (`pgvector`) and versioned `issuer_template_profile` extraction/footnote instructions, while routing lightweight email classification to the local SLM (`FR-5.5`).
+4. **In-VPC Re-Hydration:** Only `core_api_activity.py` (running inside Zone A) reads `pii:vault:{trade_case_id}` from Redis to re-hydrate client/account fields immediately before calling `trade-core-api`.
+5. **Multi-Span Citations & Email Policy Guardrails:** Extraction prompts + Pydantic validators require `[x1, y1, x2, y2]` + `verbatim_text_span` on every field, plus `footnote_spans` (`FR-4.8`). `email_draft_activity.py` enforces domain-constrained templates blocking off-policy language, unmasked PII, and external URLs/tracking images.
 
 ---
 
 ## 4. How Testing Binds to the Architecture
-* **Unit Tests (`tests/unit/`):** Test `detectors.py`, `pdf_redactor.py`, `fail_closed_verifier.py` (simulated timeout/leakage), and `core_banking.py` Pydantic validation offline.
-* **BDD (`pytest-bdd` in `tests/bdd/`):** Binds `@ingestion`, `@extraction`, `@citations`, `@privacy`, and `@feedback-loop` scenarios from `features/`.
+* **Unit Tests (`tests/unit/`):** Test `detectors.py`, `pdf_redactor.py`, `fail_closed_verifier.py` (simulated timeout/leakage), email policy checks, and `core_banking.py` Pydantic validation offline.
+* **BDD (`pytest-bdd` in `tests/bdd/`):** Binds `@ingestion`, `@extraction`, `@citations`, `@privacy`, `@security`, `@guardrails`, and `@feedback-loop` scenarios from `features/` (including [08_ai_security_and_owasp_safeguards.feature](../features/08_ai_security_and_owasp_safeguards.feature)).

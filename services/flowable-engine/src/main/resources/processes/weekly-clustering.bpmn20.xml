@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+             xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC"
+             xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI"
+             targetNamespace="http://bank.com/trade/bpmn">
+
+    <process id="weeklyClusteringProcess" name="Weekly Mistake Ledger Clustering Job" isExecutable="true">
+
+        <startEvent id="weeklyTimerStart" name="Sunday 02:00 UTC">
+            <timerEventDefinition>
+                <timeCycle>0 0 2 ? * SUN</timeCycle>
+            </timerEventDefinition>
+        </startEvent>
+
+        <sequenceFlow id="flowToClusterTask" sourceRef="weeklyTimerStart" targetRef="weeklyClusteringTask"/>
+
+        <serviceTask id="weeklyClusteringTask"
+                     name="Trigger Weekly Mistake Ledger Clustering (Zone B)"
+                     flowable:type="external-worker"
+                     flowable:topic="weekly-clustering-task"/>
+
+        <sequenceFlow id="flowToClusterEnd" sourceRef="weeklyClusteringTask" targetRef="weeklyClusterEnd"/>
+
+        <endEvent id="weeklyClusterEnd" name="Clustering Completed"/>
+
+    </process>
+
+    <bpmndi:BPMNDiagram id="BPMNDiagram_weeklyClusteringProcess">
+        <bpmndi:BPMNPlane id="BPMNPlane_weeklyClusteringProcess" bpmnElement="weeklyClusteringProcess">
+            <bpmndi:BPMNShape id="BPMNShape_weeklyTimerStart" bpmnElement="weeklyTimerStart">
+                <omgdc:Bounds x="140" y="182" width="36" height="36"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_weeklyClusteringTask" bpmnElement="weeklyClusteringTask">
+                <omgdc:Bounds x="240" y="160" width="150" height="80"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape id="BPMNShape_weeklyClusterEnd" bpmnElement="weeklyClusterEnd">
+                <omgdc:Bounds x="450" y="182" width="36" height="36"/>
+            </bpmndi:BPMNShape>
+
+            <bpmndi:BPMNEdge id="BPMNEdge_flowToClusterTask" bpmnElement="flowToClusterTask">
+                <omgdi:waypoint x="176" y="200"/>
+                <omgdi:waypoint x="240" y="200"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge id="BPMNEdge_flowToClusterEnd" bpmnElement="flowToClusterEnd">
+                <omgdi:waypoint x="390" y="200"/>
+                <omgdi:waypoint x="450" y="200"/>
+            </bpmndi:BPMNEdge>
+        </bpmndi:BPMNPlane>
+    </bpmndi:BPMNDiagram>
+</definitions>

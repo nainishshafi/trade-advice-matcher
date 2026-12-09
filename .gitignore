@@ -1,0 +1,56 @@
+# Runtime & local process artifacts
+.pids.json
+logs/
+*.log
+services/*/data/
+*.db
+*.sqlite
+*.sqlite3
+*.mv.db
+*.trace.db
+infra/mockdata/
+.orchestrator/
+.project-memory/
+apps/ops-workbench/public/pdf.worker.min.mjs
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Node.js / Next.js (apps/ops-workbench)
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Python (services/ai-workers)
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Java / Maven (services/core-api)
+target/
+*.class
+*.jar
+*.war
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDEs & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

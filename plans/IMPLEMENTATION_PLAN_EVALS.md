@@ -2,7 +2,7 @@
 
 > **Module:** `services/eval-engine`  
 > **Stack:** Python 3.12+, SciPy / Statsmodels (Wilson Score CI, McNemar's test), scikit-learn (ECE calibration, ROC sweeps), Flowable Timer Trigger, `pytest-bdd`  
-> **BDD Runner:** `pytest-bdd` (`@evals`, `@feedback-loop`)  
+> **BDD Runner:** `pytest-bdd` (`@evals`, `@feedback-loop`, `@resilience`)  
 > **Aligned Specs:** [REQUIREMENTS.md](../REQUIREMENTS.md) | [ARCHITECTURE.md](../ARCHITECTURE.md) | [DATA_ARCHITECTURE.md](../DATA_ARCHITECTURE.md) | [SPRINT_PLAN.md](../SPRINT_PLAN.md)
 
 ---
@@ -60,7 +60,8 @@ Triggered on any change to prompts, model versions, OCR engines, retrieval index
 ### 3.2 Continuous Learning & Improvement Evals (`FR-5.10`–`FR-5.14`, `FR-7.6`, `FR-7.7`)
 * **Weekly Failure Clustering (`SP6-01`):** Flowable timer job triggers `eval-engine` to aggregate 7-day `AGENT_EXTRACTION_ERROR`, `MAKER_EVALUATION_ERROR`, and `POST_BOOKING_BREAK` records from `mistake_ledger_entry`.
 * **STP-Opportunity Ranking:** Ranks failure clusters by projected Auto-Stage rate lift and Maker hours saved/week.
-* **Memory Ablation (`memory_lift_delta`):** Paired before/after eval comparing accuracy, citation fidelity, and token overhead with vs. without `counterparty_memory_hint` (`SP6-02`).
+* **Memory Ablation & Retrieval RCA (`memory_lift_delta`):** Paired before/after eval comparing accuracy, citation fidelity, and token overhead with vs. without `counterparty_memory_hint` (`SP6-02`); auto-pause low-lift hints (`status = 'PAUSED'`) when `memory_lift_delta` turns negative or `tasks_ignoring_citation > 0%` on Auto-Stage (`ARCHITECTURE.md` §12.1).
+* **Token & Cost SLA Optimization (`model_pareto.py`):** Track `retry_token_ratio` (`<= 5.0%`) and USD cost per staged trade; route lightweight email classification to the local SLM while reserving the VLM for complex scanned documents (`FR-5.5`).
 * **ROC Operating-Point Sweep:** Sweeps calibrated confidence thresholds per `(instrument_type, field_name)` to maximize Auto-Stage rate while holding `False Auto-Stage Rate < 0.1%`.
 * **Hard-Negative Progression:** Tracks pass rate separately on historical `MAKER_EVALUATION_ERROR`, `POST_BOOKING_BREAK`, and `BAD_CITATION` cases.
 
@@ -83,4 +84,4 @@ Triggered on any change to prompts, model versions, OCR engines, retrieval index
 ## 5. Testing & Verification Strategy
 * **Statistical Unit Tests:** Verify Wilson Score CI edge cases (small $N$ per template), McNemar exact binomial $p$-value calculation, IoU bounding-box math, and ECE binning.
 * **Synthetic Regression Gate Test:** Inject intentional math error (`Notional * Price != Settlement Amount`) and unmasked IBAN to confirm `evals/cli.py` exits non-zero and blocks deployment.
-* **BDD Suite (`pytest-bdd`):** Bind [05_feedback_loop_memory_and_escalation.feature](../features/05_feedback_loop_memory_and_escalation.feature) and [06_template_management_and_evals.feature](../features/06_template_management_and_evals.feature) (`@evals`, `@feedback-loop`).
+* **BDD Suite (`pytest-bdd`):** Bind [05_feedback_loop_memory_and_escalation.feature](../features/05_feedback_loop_memory_and_escalation.feature), [06_template_management_and_evals.feature](../features/06_template_management_and_evals.feature), and [09_production_rca_and_operational_resilience.feature](../features/09_production_rca_and_operational_resilience.feature) (`@evals`, `@feedback-loop`, `@resilience`).

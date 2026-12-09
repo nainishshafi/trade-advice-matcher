@@ -2,7 +2,7 @@
 
 > **Module:** `services/core-api`  
 > **Stack:** Java 21 LTS, Spring Boot 3.3+, Flowable 7.x (BPMN 2.0), Spring Data JPA, Flyway 10.x, Spring Security OAuth2 (`RS256`), Resilience4j 2.2.x  
-> **BDD Runner:** `Cucumber-JVM` (`@validation`, `@routing`, `@audit`, `@4eyes`)  
+> **BDD Runner:** `Cucumber-JVM` (`@validation`, `@routing`, `@audit`, `@4eyes`, `@security`, `@resilience`)  
 > **Aligned Specs:** [REQUIREMENTS.md](../REQUIREMENTS.md) | [ARCHITECTURE.md](../ARCHITECTURE.md) | [DATA_ARCHITECTURE.md](../DATA_ARCHITECTURE.md) | [SPRINT_PLAN.md](../SPRINT_PLAN.md)
 
 ---
@@ -61,7 +61,9 @@ Valid transitions enforced in domain service + DB constraints:
 3. **Online Citation Verification Gate (`FR-4.6`, `FR-4.9`):**
    * Reject empty/out-of-bounds `[x1, y1, x2, y2]`, verify `verbatim_text_span` deterministically normalizes to the emitted field value, and check footnote presence. Failures mark `citation_status = 'BAD_CITATION'` and block Auto-Stage.
 
-### 3.3 4-Eyes Enforcement (`hitl/` — `FR-6.4`, `NFR-8.1e`)
+### 3.3 4-Eyes Enforcement & Zero Autonomous LLM Agency (`hitl/` — `FR-6.4`, `NFR-8.1e`, `ARCHITECTURE.md` §7.3)
+* **Agent-as-Maker vs. Exception Maker:** On `AUTO_STAGED` trades, the Agent acts as Maker (`maker_id = "SYSTEM"`), routing directly to `OPS_CHECKER`. `OPS_MAKER` is invoked **only** when a trade fails Auto-Stage (`EXCEPTION_QUEUE`).
+* **Zero Autonomous Tool Use:** The VLM never executes SQL, Temenos T24, or SMTP calls; all external writes and booking releases execute in deterministic Java delegates behind `@PreAuthorize`, Resilience4j, and parameterized queries.
 * **Controller/Service:** `@PreAuthorize("hasRole('OPS_CHECKER')")` + explicit check `actorId != tradeCase.makerId` (and `actorId != "SYSTEM"`).
 * **Database:** `CHECK (checker_id IS NULL OR (maker_id IS NULL AND checker_id <> 'SYSTEM') OR checker_id <> maker_id)`.
 
@@ -84,11 +86,11 @@ Valid transitions enforced in domain service + DB constraints:
 
 ### Phase 3: 4-Eyes Memory Gate, Warnings & Auto-Quarantine (Sprint 5)
 10. **4-Eyes Memory Gate & Checker Reject (`SP5-01`, `SP5-03`):** On `/checker-release`, publish Checker-verified diffs to the PII-scrubbing pipeline for `counterparty_memory_hint`; on `/checker-reject`, log `MAKER_EVALUATION_ERROR` and expose inline warning metadata for future trades.
-11. **Auto-Quarantine & Burn-In Controller (`SP5-04`):** Track rolling 20-trade pass/fail window in Redis (`quarantine:window:{id}`); transition `quarantine_status` to `QUARANTINED` on `>= 3` consecutive failures, `> 15%` error rate, or any `False Auto-Stage`, and enforce `burn_in_remaining = 20` on re-enablement (`FR-7.9`, `FR-7.11`).
+11. **Auto-Quarantine, Burn-In & RCA Remediation (`SP5-04`):** Track rolling 20-trade pass/fail window in Redis (`quarantine:window:{id}`); transition `quarantine_status` to `QUARANTINED` on `>= 3` consecutive failures, `> 15%` error rate, or any `False Auto-Stage`, and enforce `burn_in_remaining = 20` on re-enablement (`FR-7.9`, `FR-7.11`). Support stale Redis `t24:ssi:*` cache invalidation and fail-closed fallback to `EXCEPTION_QUEUE` on T24 circuit-breaker open or retrieval degradation (`ARCHITECTURE.md` §12.1).
 
 ---
 
 ## 5. Testing & Verification Strategy
 * **Unit Tests (JUnit 5 + AssertJ):** `>= 80%` coverage on `validation/`, `routing/`, and `hitl/` 4-eyes rules, including boundary tests for `Notional * Price == Settlement Amount`, ISIN Luhn checksums, and all 4 product types.
 * **Integration Tests (Testcontainers):** PostgreSQL 16 + `pgvector`, Redis 7, and WireMock T24 to verify Flyway migrations, `chk_four_eyes_separation`, and `audit_event` immutability.
-* **BDD Suite (`Cucumber-JVM`):** Bind [03_deterministic_guards_and_t24_validation.feature](../features/03_deterministic_guards_and_t24_validation.feature), [04_risk_based_routing_and_hitl_4eyes.feature](../features/04_risk_based_routing_and_hitl_4eyes.feature), and [07_privacy_pii_masking_and_audit.feature](../features/07_privacy_pii_masking_and_audit.feature) (`@validation`, `@routing`, `@audit`, `@4eyes`).
+* **BDD Suite (`Cucumber-JVM`):** Bind [03_deterministic_guards_and_t24_validation.feature](../features/03_deterministic_guards_and_t24_validation.feature), [04_risk_based_routing_and_hitl_4eyes.feature](../features/04_risk_based_routing_and_hitl_4eyes.feature), [07_privacy_pii_masking_and_audit.feature](../features/07_privacy_pii_masking_and_audit.feature), [08_ai_security_and_owasp_safeguards.feature](../features/08_ai_security_and_owasp_safeguards.feature), and [09_production_rca_and_operational_resilience.feature](../features/09_production_rca_and_operational_resilience.feature) (`@validation`, `@routing`, `@audit`, `@4eyes`, `@security`, `@resilience`).

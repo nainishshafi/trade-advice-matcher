@@ -1,0 +1,36 @@
+{
+  "name": "@trade-advice-matcher/ops-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "npm run copy:pdf-worker && next dev --turbopack",
+    "build": "npm run copy:pdf-worker && next build",
+    "postinstall": "npm run copy:pdf-worker",
+    "copy:pdf-worker": "node -e \"const fs=require('fs');if(fs.existsSync('node_modules/pdfjs-dist/build/pdf.worker.min.mjs')){fs.mkdirSync('public',{recursive:true});fs.copyFileSync('node_modules/pdfjs-dist/build/pdf.worker.min.mjs','public/pdf.worker.min.mjs');}\"",
+    "start": "next start",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "bddgen && playwright test"
+  },
+  "dependencies": {
+    "jose": "^5.9.6",
+    "next": "^15.1.0",
+    "pdfjs-dist": "^4.9.155",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.1",
+    "@testing-library/react": "^16.1.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.1",
+    "@types/react-dom": "^19.0.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^25.0.1",
+    "playwright-bdd": "^8.1.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

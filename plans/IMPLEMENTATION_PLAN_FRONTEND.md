@@ -2,7 +2,7 @@
 
 > **Module:** `apps/ops-workbench`  
 > **Stack:** React 19, Next.js 15 (App Router + BFF), TypeScript 5.x, PDF.js 4.x  
-> **BDD Runner:** `playwright-bdd` (`@hitl`, `@4eyes`, `@templates`, `@smoke`)  
+> **BDD Runner:** `playwright-bdd` (`@hitl`, `@4eyes`, `@templates`, `@security`, `@smoke`)  
 > **Aligned Specs:** [REQUIREMENTS.md](../REQUIREMENTS.md) | [ARCHITECTURE.md](../ARCHITECTURE.md) | [SPRINT_PLAN.md](../SPRINT_PLAN.md) | [features/README.md](../features/README.md)
 
 ---
@@ -12,9 +12,9 @@ The **Operations Workbench** is the single-pane UI for Operations Makers, 4-Eyes
 
 ### Core Capabilities
 1. **OIDC BFF Authentication & RBAC (`SP1-03`):** Keycloak PKCE login flow, `HttpOnly` / `Secure` / `SameSite=Strict` session cookies, and role-gated navigation (`OPS_MAKER`, `OPS_CHECKER`, `RM_VIEWER`, `OPS_LEAD`, `PLATFORM_ENG`, `COMPLIANCE_AUDITOR`).
-2. **Annotated Exception Queue (`SP3-04`):** Confidence-gated triage (Green / Amber / Red), side-by-side `PDF.js` viewer with interactive `[x1, y1, x2, y2]` bounding-box highlights, footnote multi-span jumping, and Maker staging.
-3. **4-Eyes Checker Release Queue (`SP3-05`):** Independent verification view for both `AUTO_STAGED` and `MAKER_STAGED` trades, enforcing `checker_id != maker_id` in UI state and handling `CHECKER_REJECT` (`MAKER_EVALUATION_ERROR`).
-4. **Pre-Drafted Discrepancy Email Editor (`SP4-02`):** Editable broker/RM query email pre-populated with exact field mismatches and PDF section citations; requires explicit Maker/Checker send approval.
+2. **Annotated Exception Queue (`SP3-04`):** `OPS_MAKER` exception-path-only queue with confidence-gated triage (Green / Amber / Red), side-by-side `PDF.js` viewer with interactive `[x1, y1, x2, y2]` bounding-box highlights, footnote multi-span jumping, and Maker staging.
+3. **4-Eyes Checker Release Queue (`SP3-05`):** Independent verification view for both `AUTO_STAGED` (Agent-as-Maker) and `MAKER_STAGED` trades, enforcing `checker_id != maker_id` in UI state and handling `CHECKER_REJECT` (`MAKER_EVALUATION_ERROR`).
+4. **Pre-Drafted Discrepancy Email Editor (`SP4-02`):** Editable broker/RM query email pre-populated with exact field mismatches and PDF section citations; blocks external URLs/tracking images and requires explicit Maker/Checker send approval.
 5. **Structured Diff Capture & Dwell-Time Telemetry (`SP4-03`, `SP5-03`):** Captures `original_value`, `corrected_value`, user-drawn bounding boxes, `reason_code`, and field/case `dwell_time_ms`; renders inline Checker-to-Maker contextual warnings on high-error `(issuer_template_id, field_name)` pairs.
 6. **Template Management Portal (`SP4-04`):** Product Validation & Tolerance Profiles + Broker Source-Mapping Configurator supporting `draft -> Golden Sample dry-run -> 4-eyes admin approval -> versioned publish / rollback`.
 7. **Eval & Telemetry Dashboard (`SP6-04`):** Live citation usage (`tasks_missing_citation`, `tasks_ignoring_citation`), token/retry cost ratio, ECE drift, and template quarantine/burn-in status.
@@ -100,5 +100,5 @@ All browser requests hit Next.js Route Handlers (`/api/proxy/*`), which attach t
 
 ## 5. Testing & Verification Strategy
 * **Unit / Component Tests:** Vitest + React Testing Library + MSW v2 mocking `/api/proxy/*` (test Green/Amber/Red grouping, dwell-time capture, `checker_id != maker_id` UI guard, and bbox coordinate scaling).
-* **BDD E2E Tests (`playwright-bdd`):** Bind scenarios in [04_risk_based_routing_and_hitl_4eyes.feature](../features/04_risk_based_routing_and_hitl_4eyes.feature) and [06_template_management_and_evals.feature](../features/06_template_management_and_evals.feature) using tags `@hitl`, `@4eyes`, `@templates`, `@smoke`.
-* **Security Check:** Verify zero Keycloak tokens in browser storage and zero raw PII leaked in client-side telemetry.
+* **BDD E2E Tests (`playwright-bdd`):** Bind scenarios in [04_risk_based_routing_and_hitl_4eyes.feature](../features/04_risk_based_routing_and_hitl_4eyes.feature), [06_template_management_and_evals.feature](../features/06_template_management_and_evals.feature), and [08_ai_security_and_owasp_safeguards.feature](../features/08_ai_security_and_owasp_safeguards.feature) using tags `@hitl`, `@4eyes`, `@templates`, `@security`, `@smoke`.
+* **Security Check:** Verify zero Keycloak tokens in browser storage (`HttpOnly`, `Secure`, `SameSite=Strict` cookies only), zero external URL/image rendering in `EmailDraftEditor`, and zero raw PII leaked in client-side telemetry.

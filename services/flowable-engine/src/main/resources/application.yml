@@ -1,0 +1,27 @@
+server:
+  port: ${SERVER_PORT:8082}
+  servlet:
+    context-path: /flowable-rest
+
+spring:
+  application:
+    name: trade-flowable-engine
+  datasource:
+    url: ${FLOWABLE_DATASOURCE_URL:jdbc:h2:mem:flowable;DB_CLOSE_DELAY=-1;MODE=LEGACY}
+    username: ${FLOWABLE_DATASOURCE_USERNAME:sa}
+    password: ${FLOWABLE_DATASOURCE_PASSWORD:}
+    driver-class-name: org.h2.Driver
+
+flowable:
+  async-executor-activate: true
+  database-schema-update: true
+  rest:
+    app:
+      authentication-mode: none
+
+trade:
+  core-api:
+    base-url: ${CORE_API_BASE_URL:http://127.0.0.1:8080}
+  security:
+    internal-service-token-header: X-Internal-Service-Token
+    internal-service-token: ${INTERNAL_SERVICE_TOKEN:dev-internal-mtls-token}

@@ -1,0 +1,67 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: trade-core-api
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/trade_matcher}
+    username: ${SPRING_DATASOURCE_USERNAME:trade_app}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  data:
+    redis:
+      host: ${SPRING_REDIS_HOST:localhost}
+      port: ${SPRING_REDIS_PORT:6379}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/trade-matcher/protocol/openid-connect/certs}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      temenosT24:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 3
+  retry:
+    instances:
+      temenosT24:
+        max-attempts: 3
+        wait-duration: 300ms
+
+trade:
+  flowable:
+    rest-url: ${FLOWABLE_REST_URL:http://127.0.0.1:8082/flowable-rest/process-api}
+  security:
+    internal-service-token-header: X-Internal-Service-Token
+    internal-service-token: ${INTERNAL_SERVICE_TOKEN}
+  temenos:
+    timeout-ms: 3500
+  routing:
+    quarantine-window-size: 20
+    consecutive-failure-threshold: 3
+    error-rate-threshold: 0.15
+    burn-in-trade-count: 20
+  hitl:
+    min-dwell-time-ms: 5000

@@ -4,6 +4,8 @@
 
 **Documentation:** [Requirements (PRD)](./REQUIREMENTS.md) | [System Architecture](./ARCHITECTURE.md) | [Data Architecture](./DATA_ARCHITECTURE.md) | [Sprint Plan](./SPRINT_PLAN.md) | [Implementation Plans](./plans/README.md) | [Code Architecture](./code-architecture/README.md) | [BDD Suite](./features/README.md)
 
+- **Delivery Velocity (~7.7 Hours from Requirements to Full Runnable Code):** Built from initial requirements, architecture, BDD specs, and implementation planning (~3.7 hours) through 7-stage orchestrated implementation, integration, and live end-to-end verification (~3.8 hours) to a fully runnable polyglot stack (`core-api`, `flowable-engine`, `ai-workers`, `ops-workbench`, `eval-engine`, and local folder-watcher ingestion).
+
 ---
 
 ## 1. Domain Capabilities
